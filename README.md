@@ -2,32 +2,42 @@
 
 ![Highlighting a word in Obsidian, pressing Option+L to link it to a Group definition callout, hovering to preview, and clicking to jump to the source note](assets/demo-link-callout.gif)
 
-Link selected text to any callout, search callouts across your vault, and insert synchronized callout embeds you can edit from anywhere. Works with any callout type and any Obsidian theme, on desktop and mobile.
+Stop agonizing over whether a definition, theorem, quote, or rule deserves its own separate note. Put it in a callout inside your normal lecture or reading notes, and **Callout Links** makes it linkable, searchable, and embeddable anywhere in your vault.
 
-- **Highlight a word, link to any callout.** Select a term, press one shortcut, and pick a callout. Callout Links writes a standard `[[Note#^id|word]]` link and adds a clean block ID to the source callout automatically.
-- **Embed once, edit from anywhere.** Run the same command with nothing selected to insert a seamless synchronized embed (`![[Note#^id]]`), then click the pencil or double-click to edit the source note in place.
-- **Plain Markdown, zero lock-in.** Everything is stored as standard Obsidian block links and transclusions, offline in your vault. If you ever turn Callout Links off, all of your links and embeds keep working.
+- **No more "should this be its own note?"** Keep writing natural topic, lecture, and textbook notes. Any callout you create immediately behaves like a reusable, linkable building block across your whole vault, and callouts can freely link to other callouts.
+- **Build master notes without retyping.** After taking notes across lectures, textbooks, and readings, assemble a single master guide or exam sheet by embedding your canonical callouts (`![[Note#^id]]`). Edit an embedded callout once and every note stays in sync.
+- **Choose which callouts count.** Index every callout in your vault, or restrict search and linking to specific types (like `definition, theorem, lemma, quote, rule`) so casual note callouts stay out of your way.
+- **Plain Markdown, zero lock-in.** Every link (`[[Note#^id|word]]`) and embed (`![[Note#^id]]`) is standard Obsidian syntax stored offline in your vault. If you ever turn Callout Links off, everything keeps working.
 
 ---
 
-## Synchronized embeds you can edit in place
+## Link any word to a callout (even inside another callout)
+
+Highlight a word or phrase, trigger **Insert callout reference** (e.g. `⌥ L`), and pick a callout:
+
+- Replaces your selection with `[[Source Note#^id|your text]]` and automatically adds a clean, readable block ID (like `^def-group` or `^thm-lagrange`) to the source callout if it doesn't have one yet.
+- Works inside regular paragraphs **and** inside other callouts, so definitions can link straight to earlier definitions.
+- Hover any callout link for a live preview, or click it to jump directly to the source note without unfolding the callout into raw `> [!callout]` Markdown.
+
+## Synchronized embeds you can edit from anywhere
 
 ![Hovering a synchronized Lagrange's Theorem callout embed, opening the source editor modal, editing with live preview, and saving](assets/demo-sync-embed.gif)
 
-Embedded callouts render cleanly without heavy transclusion frames.
+Run **Insert callout reference** with nothing selected to insert a synchronized callout embed (`![[Source Note#^id]]`) — ideal for pulling definitions and theorems from lecture and textbook notes into one master sheet without duplicating text.
 
-- **Click the title** of an embedded callout to jump straight to its source note (`Cmd/Ctrl+Click` opens in a new tab).
-- **Hover and click the pencil** (or double-click the embed) to edit the source callout in place, or open the structured editor with callout type, fold state, title, body, and a live preview.
-- **Safe edits:** If the source note changed in another tab, Callout Links refuses to overwrite it and asks you to reopen instead of losing text.
+- **Seamless display:** Embedded callouts render cleanly without bulky transclusion boxes.
+- **Jump to source:** Click any embedded callout's title to open its original note (`Cmd/Ctrl+Click` opens in a new tab).
+- **Edit in place or in a structured modal:** Hover and click the edit pencil (or double-click the embed) to edit the canonical source right where you're reading. Switch to the full modal editor to change callout type, fold state, title, and body with a live preview.
+- **Safe against conflicts:** If the source note changed in another tab, Callout Links stops and warns you instead of overwriting newer edits.
 
 ## Search every callout in your vault
 
 ![Pressing Command+L to search callouts across the vault, filtering to Lagrange's Theorem, and jumping directly to the rendered callout](assets/demo-search-callouts.gif)
 
-Find any definition, theorem, quote, rule, or note callout across your vault by title, type, folder, or body text.
+Trigger **Search callouts** (e.g. `⌘ L`) from any note to find any indexed callout by title, callout type, folder path, or body text.
 
-- **Readable jumps in Live Preview:** Jumping from search, clicking a callout link, or clicking an embed title centers the callout and flashes a soft accent highlight without unfolding it into raw `> [!callout]` Markdown.
-- **Compact previews:** Display math renders inline inside search results and embedded attachments show clean labels so results stay fast and scannable.
+- **Readable jumps in Live Preview:** Picking a result opens the note, centers the callout, and flashes a brief theme-matched highlight while keeping the callout rendered and readable instead of exploding it into raw Markdown.
+- **Clean previews:** Display math renders inline inside search results and embedded images show tidy text labels so the picker stays fast and scannable.
 
 ---
 
@@ -35,7 +45,7 @@ Find any definition, theorem, quote, rule, or note callout across your vault by 
 
 Open **Settings -> Callout Links**:
 
-- **Callout types to index:** Leave blank to index all callouts in your vault. If you use callouts heavily for general notes, listing only the specific types you want to link (for example: `definition, theorem, lemma, corollary, quote, rule`) keeps search fast and focused.
+- **Callout types to index:** Leave blank to index all callouts in your vault, or list specific callout types (comma-separated, e.g. `definition, theorem, lemma, corollary, quote, rule`) to restrict which callouts appear in search, linking, and synchronized embed editing. Recommended if you already use callouts heavily for general notes.
 - **Clickable titles on embedded callouts:** Turn source-note navigation on or off when clicking an embedded callout's title.
 
 ## Commands
@@ -65,7 +75,7 @@ Assign shortcuts in **Settings -> Hotkeys** (for example `⌥ L` for insert, `�
 
 ## Themes shown in the demos
 
-Callout Links is theme-agnostic and ships no callout restyling. The demos above use:
+Callout Links is theme-agnostic and works with any Obsidian theme. The demos above use:
 - [Mathematical Typesetting System](https://github.com/koltensaccount/obsidian-mathematical-typesetting-system) (Light)
 - [Treatise](https://github.com/koltensaccount/obsidian-treatise) (Light and Dark)
 
