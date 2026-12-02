@@ -1,0 +1,10 @@
+{
+  "id": "callout-links",
+  "name": "Callout Links",
+  "version": "1.0.0",
+  "minAppVersion": "1.6.0",
+  "description": "Keyboard-first linking, vault-wide search, and seamless synchronized embeds for callouts.",
+  "author": "koltensaccount",
+  "authorUrl": "https://github.com/koltensaccount",
+  "isDesktopOnly": false
+}

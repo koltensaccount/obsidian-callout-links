@@ -1,0 +1,489 @@
+'use strict';
+
+const TYPES = new Map([
+  ['definition', 'def'],
+  ['formula', 'formula'],
+  ['theorem', 'thm'],
+  ['proposition', 'prop'],
+  ['lemma', 'lem'],
+  ['corollary', 'cor'],
+  ['remark', 'rem'],
+  ['axiom', 'ax'],
+  ['conjecture', 'conj'],
+  ['notation', 'not'],
+]);
+
+const HEADER = /^[ \t]*>[ \t]*\[!([a-zA-Z][\w-]*)\]([+-])?(?:[ \t]+(.*?))?[ \t]*\r?$/;
+const QUOTED_LINE = /^[ \t]*>/;
+const QUOTED_ID = /^[ \t]*(?:>[ \t]*)+\^([a-zA-Z0-9-]+)[ \t]*\r?$/;
+const BLOCK_ID = /^\^([a-zA-Z0-9-]+)\r?$/;
+const INLINE_BLOCK_ID = /(?:^|\s)\^([a-zA-Z0-9-]+)[ \t]*\r?$/;
+
+function linesWithOffsets(text) {
+  const strings = text.split('\n');
+  let offset = 0;
+  return strings.map((raw, index) => {
+    const line = { raw, start: offset, end: offset + raw.length + (index < strings.length - 1 ? 1 : 0) };
+    offset = line.end;
+    return line;
+  });
+}
+
+function parseAllowedTypes(raw) {
+  if (!raw) return null;
+  if (raw instanceof Set) return raw.size ? raw : null;
+  if (Array.isArray(raw)) {
+    const set = new Set(raw.map(v => String(v || '').trim().toLowerCase()).filter(Boolean));
+    return set.size ? set : null;
+  }
+  const set = new Set(
+    String(raw)
+      .split(/[,\n\r]+/)
+      .map(v => v.trim().toLowerCase())
+      .filter(Boolean)
+  );
+  return set.size ? set : null;
+}
+
+function parseCalloutHeader(line, allowedTypes = null) {
+  const match = HEADER.exec(line);
+  if (!match) return null;
+  const rawType = match[1];
+  const type = rawType.toLowerCase();
+  const filter = parseAllowedTypes(allowedTypes);
+  if (filter && !filter.has(type)) return null;
+  const fold = match[2] || null;
+  const rawTitle = (match[3] || '').trim();
+  const title = rawTitle || type.charAt(0).toUpperCase() + type.slice(1);
+  return { type, rawType, fold, title, rawTitle };
+}
+
+function unquoteCalloutBody(lines) {
+  return lines.map(line => {
+    // Strip leading `> ` or `>`
+    return line.replace(/^[ \t]*>[ \t]?/, '');
+  }).join('\n');
+}
+
+function formatCallout({ type, fold, title, body, newline = '\n' }) {
+  const normType = (type || 'note').toLowerCase();
+  const foldMarker = fold === '+' || fold === '-' ? fold : '';
+  const titlePart = title && title.trim() ? ` ${title.trim()}` : '';
+  const headerLine = `> [!${normType}]${foldMarker}${titlePart}`;
+  
+  if (body === undefined || body === null || body === '') {
+    return headerLine + newline;
+  }
+
+  const rawLines = body.replace(/\r\n/g, '\n').split('\n');
+  const quotedLines = rawLines.map(line => {
+    if (line.trim() === '') return '>';
+    return `> ${line}`;
+  });
+
+  return [headerLine, ...quotedLines].join(newline) + newline;
+}
+
+function parseCalloutBody(snippet) {
+  const lines = snippet.replace(/\r\n/g, '\n').trimEnd().split('\n');
+  const header = parseCalloutHeader(lines[0]);
+  if (!header) return null;
+  let bodyLines = lines.slice(1);
+  if (bodyLines.length > 0 && QUOTED_ID.test(bodyLines[bodyLines.length - 1])) {
+    bodyLines = bodyLines.slice(0, -1);
+  }
+  let body = unquoteCalloutBody(bodyLines);
+  const trailingIdMatch = /(?:\r?\n)?[ \t]*\^([a-zA-Z0-9-]+)[ \t]*$/.exec(body);
+  if (trailingIdMatch) {
+    body = body.slice(0, trailingIdMatch.index).trimEnd();
+  }
+  return {
+    type: header.type,
+    fold: header.fold,
+    title: header.rawTitle,
+    body,
+  };
+}
+
+function scanEnvironments(text, filePath = '', allowedTypes = null) {
+  const lines = linesWithOffsets(text);
+  const environments = [];
+  let fence = null;
+
+  for (let i = 0; i < lines.length; i++) {
+    const codeFence = /^[ \t]{0,3}(`{3,}|~{3,})(?:.*)$/.exec(lines[i].raw);
+    if (fence) {
+      if (codeFence && codeFence[1][0] === fence[0] && codeFence[1].length >= fence.length &&
+          /^[ \t]*$/.test(lines[i].raw.slice(lines[i].raw.indexOf(codeFence[1]) + codeFence[1].length))) {
+        fence = null;
+      }
+      continue;
+    }
+    if (codeFence) {
+      fence = codeFence[1];
+      continue;
+    }
+
+    const header = parseCalloutHeader(lines[i].raw, allowedTypes);
+    if (!header) continue;
+
+    const startLine = i;
+    let last = i;
+    while (last + 1 < lines.length && QUOTED_LINE.test(lines[last + 1].raw)) {
+      if (HEADER.test(lines[last + 1].raw)) {
+        break;
+      }
+      last++;
+    }
+
+    const start = lines[startLine].start;
+    const end = lines[last].end;
+    const snippet = text.slice(start, end);
+
+    // Detect block ID:
+    // 1. Quoted block ID at end of callout: `> ^id` or `> ... ^id`
+    let detectedId = null;
+    let idQuotedLine = false;
+    let externalId = false;
+    const lastQuotedRaw = lines[last].raw.trim();
+    const quotedInlineMatch = INLINE_BLOCK_ID.exec(lastQuotedRaw);
+    if (quotedInlineMatch) {
+      detectedId = quotedInlineMatch[1];
+      if (QUOTED_ID.test(lines[last].raw)) {
+        idQuotedLine = true;
+      }
+    }
+
+    // 2. Trailing block ID on standalone line (adjacent or after empty lines)
+    if (!detectedId) {
+      let j = last + 1;
+      while (j < lines.length && j <= last + 3 && lines[j].raw.trim() === '') j++;
+      if (j < lines.length && j <= last + 4) {
+        const blockMatch = BLOCK_ID.exec(lines[j].raw.trim());
+        if (blockMatch) {
+          detectedId = blockMatch[1];
+          externalId = true;
+        }
+      }
+    }
+
+    const endLineForBody = idQuotedLine ? last : last + 1;
+    const bodyLines = lines.slice(startLine + 1, endLineForBody).map(l => l.raw);
+    const body = unquoteCalloutBody(bodyLines);
+
+    environments.push({
+      filePath,
+      type: header.type,
+      rawType: header.rawType,
+      fold: header.fold,
+      title: header.title,
+      rawTitle: header.rawTitle,
+      start,
+      end,
+      snippet,
+      body,
+      id: detectedId,
+      externalId,
+    });
+
+    i = last;
+  }
+  return environments;
+}
+
+function slug(input) {
+  return (input || '')
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    // Replace backslashes, math delimiters and punctuation with spaces
+    .replace(/[\$\{\}\\\^_\(\)\[\]\|]/g, ' ')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 56);
+}
+
+function uniqueId(env, text, reservedIds = []) {
+  const prefix = TYPES.get(env.type) || slug(env.type) || 'callout';
+  const titleSlug = slug(env.title || env.rawTitle || '');
+  const base = `${prefix}-${titleSlug || 'item'}`;
+  const ids = new Set(reservedIds);
+  for (const match of text.matchAll(/(?:^|\s)\^([a-zA-Z0-9-]+)[ \t]*(?=\r?$)/gm)) ids.add(match[1]);
+  let id = base;
+  for (let n = 2; ids.has(id); n++) {
+    id = `${base}-${n}`;
+  }
+  return id;
+}
+
+function findSameEnvironment(text, original) {
+  const matches = scanEnvironments(text, original.filePath);
+  if (original.id) {
+    const ids = matches.filter(item => item.id === original.id);
+    if (ids.length === 1) return ids[0];
+    throw new Error(`Reference ^${original.id} is missing or duplicated in its source note.`);
+  }
+  const exact = matches.filter(item => item.snippet === original.snippet);
+  if (exact.length === 1) return exact[0];
+  if (exact.length > 1) {
+    const samePosition = exact.filter(item => item.start === original.start);
+    if (samePosition.length === 1) return samePosition[0];
+  }
+  throw new Error('The original callout changed or became ambiguous. Reopen the picker and try again.');
+}
+
+function ensureBlockId(text, original, reservedIds) {
+  const current = findSameEnvironment(text, original);
+  if (current.id) return { text, id: current.id, insertionOffset: null, insertion: '' };
+  const newline = text.includes('\r\n') ? '\r\n' : '\n';
+  const id = uniqueId(current, text, reservedIds);
+  const suffix = text.slice(current.end);
+  const atLineEnd = current.end > 0 && (text[current.end - 1] === '\n' || text[current.end - 1] === '\r');
+  const insertion = (atLineEnd ? '' : newline) + newline + `^${id}` + newline + (suffix && !suffix.startsWith(newline) ? newline : '');
+  return {
+    text: text.slice(0, current.end) + insertion + suffix,
+    id,
+    insertionOffset: current.end,
+    insertion,
+  };
+}
+
+function noteTarget(path) {
+  return path.replace(/\.md$/i, '');
+}
+
+function buildWikiLink(path, id, alias, sameNote = false) {
+  if (!/^[a-zA-Z0-9-]+$/.test(id)) throw new Error('Invalid block ID.');
+  const dest = (sameNote ? '' : noteTarget(path)) + `#^${id}`;
+  if (alias !== undefined && alias !== null && alias.length) {
+    if (/[\r\n\[\]|]/.test(alias)) throw new Error('Selected text cannot contain newlines or wiki-link delimiters.');
+    return `[[${dest}|${alias}]]`;
+  }
+  return `[[${dest}]]`;
+}
+
+function buildEmbed(path, id, sameNote = false) {
+  if (!/^[a-zA-Z0-9-]+$/.test(id)) throw new Error('Invalid block ID.');
+  return `![[${sameNote ? '' : noteTarget(path)}#^${id}]]`;
+}
+
+function findEmbedAtLine(line, cursorCh) {
+  const matches = [...line.matchAll(/!\[\[([^\]\r\n]+?#\^[a-zA-Z0-9-]+)(?:\|[^\]]*)?\]\]/g)];
+  if (!matches.length) return null;
+  const match = matches.find(m => cursorCh >= m.index && cursorCh <= m.index + m[0].length) ||
+    (matches.length === 1 ? matches[0] : null);
+  if (!match) return null;
+  const hash = match[1].lastIndexOf('#^');
+  return {
+    path: match[1].slice(0, hash),
+    id: match[1].slice(hash + 2),
+    rawMatch: match[0],
+    index: match.index,
+    length: match[0].length,
+  };
+}
+
+function findEmbedsInText(text) {
+  const lines = text.split('\n');
+  const results = [];
+  for (let lineIndex = 0; lineIndex < lines.length; lineIndex++) {
+    const line = lines[lineIndex];
+    const matches = [...line.matchAll(/!\[\[([^\]\r\n]+?#\^[a-zA-Z0-9-]+)(?:\|[^\]]*)?\]\]/g)];
+    for (const match of matches) {
+      const hash = match[1].lastIndexOf('#^');
+      results.push({
+        path: match[1].slice(0, hash),
+        id: match[1].slice(hash + 2),
+        rawMatch: match[0],
+        line: lineIndex,
+        ch: match.index,
+      });
+    }
+  }
+  return results;
+}
+
+function validateSelectionForLink(selection) {
+  if (typeof selection !== 'string' || selection.length === 0) {
+    return { valid: false, reason: 'empty', message: 'No text selected.' };
+  }
+  if (selection.includes('\n') || selection.includes('\r')) {
+    return {
+      valid: false,
+      reason: 'multiline',
+      message: 'Cannot link a multi-line selection. Please select text on a single line.',
+    };
+  }
+  if (/[[\]|]/.test(selection)) {
+    return {
+      valid: false,
+      reason: 'delimiters',
+      message: 'Selected text cannot contain wiki-link characters ([ ] |).',
+    };
+  }
+  return { valid: true };
+}
+
+function calculateEmbedInsertion(fullText, cursorOffset, embedString, newline = '\n') {
+  if (typeof fullText !== 'string') fullText = '';
+  if (typeof cursorOffset !== 'number' || cursorOffset < 0) cursorOffset = 0;
+  if (cursorOffset > fullText.length) cursorOffset = fullText.length;
+
+  // Find line boundaries
+  const lastNl = fullText.lastIndexOf('\n', cursorOffset - 1);
+  const lineStart = lastNl === -1 ? 0 : lastNl + 1;
+  let nextNl = fullText.indexOf('\n', cursorOffset);
+  if (nextNl === -1) nextNl = fullText.length;
+  const lineEnd = nextNl;
+
+  const lineContent = fullText.slice(lineStart, lineEnd);
+  const col = cursorOffset - lineStart;
+  const isBlankLine = lineContent.trim().length === 0;
+
+  let replaceStart;
+  let replaceEnd;
+  let insertionText;
+
+  if (isBlankLine) {
+    // Check if we need blank lines before or after
+    const hasPrecedingText = lineStart > 0 && fullText.slice(0, lineStart).trim().length > 0;
+    const hasFollowingText = lineEnd < fullText.length && fullText.slice(lineEnd).trim().length > 0;
+
+    // Check if preceding line is already blank
+    const prevLineIsBlank = lineStart > 1 && (fullText[lineStart - 2] === '\n' || fullText.slice(0, lineStart - 1).endsWith('\r\n'));
+    // Check if following line is already blank
+    const nextLineIsBlank = lineEnd < fullText.length - 1 && fullText[lineEnd + 1] === '\n';
+
+    let prefix = '';
+    if (hasPrecedingText && !prevLineIsBlank) prefix = newline;
+
+    let suffix = '';
+    if (hasFollowingText && !nextLineIsBlank) suffix = newline;
+
+    replaceStart = lineStart;
+    replaceEnd = lineEnd;
+    insertionText = prefix + embedString + suffix;
+  } else if (col === 0) {
+    // Beginning of a non-empty line
+    const prevChar = lineStart > 0 ? fullText[lineStart - 1] : '';
+    const needsPrefixNl = lineStart > 1 && fullText[lineStart - 2] !== '\n';
+    const prefix = needsPrefixNl ? newline : '';
+    replaceStart = lineStart;
+    replaceEnd = lineStart;
+    insertionText = prefix + embedString + newline + newline;
+  } else if (col === lineContent.length) {
+    // End of a non-empty line
+    const hasFollowingText = lineEnd < fullText.length && fullText.slice(lineEnd).trim().length > 0;
+    const nextLineIsBlank = lineEnd < fullText.length - 1 && fullText[lineEnd + 1] === '\n';
+    const suffix = hasFollowingText && !nextLineIsBlank ? newline : '';
+    replaceStart = lineEnd;
+    replaceEnd = lineEnd;
+    insertionText = newline + newline + embedString + suffix;
+  } else {
+    // Mid-paragraph: split paragraph cleanly
+    replaceStart = cursorOffset;
+    replaceEnd = cursorOffset;
+    insertionText = newline + newline + embedString + newline + newline;
+  }
+
+  const newCursorOffset = replaceStart + insertionText.length;
+  return {
+    replaceStart,
+    replaceEnd,
+    insertionText,
+    newCursorOffset,
+  };
+}
+
+function isOffsetInsideEnvironment(offset, env) {
+  if (!env || typeof offset !== 'number') return false;
+  return offset >= env.start && offset <= env.end;
+}
+
+function findWikiLinkAt(line, ch = 0) {
+  if (!line || typeof line !== 'string') return null;
+  const regex = /\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g;
+  let match;
+  while ((match = regex.exec(line)) !== null) {
+    const start = match.index;
+    const end = start + match[0].length;
+    if (ch >= start && ch <= end) {
+      return {
+        linktext: match[1].trim(),
+        displayText: match[2]?.trim() || match[1].trim(),
+        start,
+        end,
+      };
+    }
+  }
+  return null;
+}
+
+function detectSelfEmbed(targetEnv, sourcePath, currentFilePath, cursorOffset) {
+  if (!targetEnv || !sourcePath || !currentFilePath) return false;
+  const normSource = sourcePath.replace(/\.md$/i, '');
+  const normCurrent = currentFilePath.replace(/\.md$/i, '');
+  if (normSource !== normCurrent) return false;
+  return isOffsetInsideEnvironment(cursorOffset, targetEnv);
+}
+
+function planEnvironmentEdit(text, original, changed) {
+  const current = findSameEnvironment(text, original);
+  if (current.snippet !== original.snippet) {
+    throw new Error('The source callout changed while you were editing it. Your edit was not saved.');
+  }
+  let lines = changed.replace(/\r\n/g, '\n').trimEnd().split('\n');
+  const header = parseCalloutHeader(lines[0]);
+  if (!header) {
+    throw new Error('The edited callout must begin with a supported > [!type] header.');
+  }
+  if (!lines.every(line => QUOTED_LINE.test(line))) {
+    throw new Error('Each line must begin with > (use > by itself for blank lines).');
+  }
+
+  const nl = text.includes('\r\n') ? '\r\n' : '\n';
+  const hasAnchor = current.id && QUOTED_ID.exec(lines.at(-1))?.[1] === current.id;
+  if (hasAnchor) lines.pop();
+  let replacement = lines.join(nl) + (current.snippet.endsWith('\n') ? nl : '');
+  if (current.id && !current.externalId) {
+    if (!hasAnchor && INLINE_BLOCK_ID.exec(lines.at(-1))?.[1] === current.id) {
+      replacement = replacement.trimEnd().slice(0, -(current.id.length + 1)).trimEnd() + nl;
+    }
+    replacement = replacement.trimEnd() + nl + nl + `^${current.id}` + nl;
+    const suffix = text.slice(current.end);
+    if (suffix && !suffix.startsWith(nl)) replacement += nl;
+  }
+  return { start: current.start, end: current.end, replacement };
+}
+
+function replaceEnvironment(text, original, changed) {
+  const plan = planEnvironmentEdit(text, original, changed);
+  return text.slice(0, plan.start) + plan.replacement + text.slice(plan.end);
+}
+
+module.exports = {
+  parseAllowedTypes,
+  TYPES,
+  HEADER,
+  parseCalloutHeader,
+  parseCalloutBody,
+  formatCallout,
+  unquoteCalloutBody,
+  scanEnvironments,
+  findSameEnvironment,
+  ensureBlockId,
+  slug,
+  uniqueId,
+  noteTarget,
+  buildWikiLink,
+  buildEmbed,
+  findEmbedAtLine,
+  findEmbedsInText,
+  planEnvironmentEdit,
+  replaceEnvironment,
+  validateSelectionForLink,
+  calculateEmbedInsertion,
+  isOffsetInsideEnvironment,
+  detectSelfEmbed,
+  findWikiLinkAt,
+};

@@ -1,0 +1,68 @@
+# Callout Links
+
+Keyboard-first linking, vault-wide search, and seamless synchronized embeds for Obsidian callouts.
+
+Turn any callout in your notes (definitions, theorems, quotes, rules, or warnings) into a reusable, linkable block across your entire vault without creating hundreds of tiny atomic files.
+
+![Callout Links: Instant search and linking in Mathematical Typesetting System](assets/callout-links-picker.png)
+*Shown with the [Mathematical Typesetting System](https://github.com/koltensaccount/obsidian-mathematical-typesetting-system) theme (Light).*
+
+![Callout Links: Synchronized callout embed and modal source editor in Treatise](assets/callout-links-embed-edit.png)
+*Shown with the [Treatise](https://github.com/koltensaccount/obsidian-treatise) theme (Dark).*
+
+## Features
+
+### 1. One-Hotkey Smart Link or Embed
+Assign a single shortcut (recommended: `⌥ L` / `Alt+L`) to **`Callout Links: Insert callout reference`**:
+- **Text selected:** Highlight a word or phrase (e.g. `group`), trigger the command, and pick a callout to insert `[[Algebra/Groups and Subgroups#^def-group|group]]`. A clean block ID (`^def-group`) is added automatically if the source callout does not have one yet.
+- **Nothing selected:** Trigger the same command with no selection to insert a synchronized embed `![[Algebra/Groups and Subgroups#^def-group]]`. Embedded callouts render cleanly without heavy transclusion frames and stay in sync with their source note.
+
+### 2. Navigate and Edit Synchronized Embeds Safely
+- **Click to jump to source:** Click the title of any embedded callout to open its source note (`Cmd/Ctrl+Click` opens in a new tab).
+- **Edit from anywhere:** Hover over an embedded callout and click the edit pencil, double-click to edit in place, right-click and choose **Edit synchronized callout**, or run **Edit the source of a synchronized callout at cursor**.
+- **Structured source editor:** Edit callout type, fold state, title, and body with a live rendered preview and native undo support.
+
+### 3. Theme-Agnostic on Desktop and Mobile
+- Ships zero opinionated callout styling, so it works cleanly with default Obsidian and any community theme (including [Mathematical Typesetting System](https://github.com/koltensaccount/obsidian-mathematical-typesetting-system) and [Treatise](https://github.com/koltensaccount/obsidian-treatise)).
+- Works across macOS, Windows, Linux, iOS, and iPadOS.
+
+## Settings
+
+Open **Settings -> Callout Links**:
+- **Callout types to index:** Leave blank to index all callouts in your vault. If you use callouts heavily for general notes, listing only the specific types you want to link (for example: `definition, theorem, lemma, corollary, quote, rule`) keeps search fast and focused.
+- **Clickable titles on embedded callouts:** Toggle source-note navigation when clicking an embedded callout's title.
+
+## Commands
+
+Assign your preferred hotkeys in **Settings -> Hotkeys**:
+- **Insert callout reference:** Smart link when text is selected, synchronized embed when nothing is selected.
+- **Search callouts:** Jump directly to any indexed callout in your vault.
+- **Link selected text to a callout:** Link-only command.
+- **Insert a synchronized callout:** Embed-only command.
+- **Edit the source of a synchronized callout at cursor:** Open the source editor for an embedded callout.
+
+## Installation
+
+### From Obsidian Community Plugins
+1. Open **Settings -> Community plugins -> Browse**.
+2. Search for **Callout Links**, click **Install**, then **Enable**.
+
+### Manual Installation
+1. Download `main.js`, `manifest.json`, and `styles.css` from the latest GitHub Release.
+2. Place them in `<your-vault>/.obsidian/plugins/callout-links/`.
+3. Reload Obsidian and enable **Callout Links** in **Settings -> Community plugins**.
+
+## Development
+
+Requires Node.js 22+:
+
+```bash
+npm run build        # Build main.js and styles.css from src/
+npm run build:check  # Verify generated files are up to date
+npm test             # Run automated unit tests
+npm run check        # Build and test
+```
+
+## License
+
+MIT © 2026 koltensaccount
