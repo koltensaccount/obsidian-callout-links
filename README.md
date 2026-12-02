@@ -68,10 +68,33 @@ Assign shortcuts in **Settings -> Hotkeys** (for example `âŒ¥ L` for insert, `âŒ
 1. Open **Settings -> Community plugins -> Browse**.
 2. Search for **Callout Links**, click **Install**, then **Enable**.
 
+### Install early with BRAT
+While Community Plugin review is in progress, you can install and receive automatic updates with [BRAT](https://obsidian.md/plugins?id=obsidian42-brat):
+1. Install and enable **BRAT** from Community plugins.
+2. Run **BRAT: Add a beta plugin for testing** and paste:
+   `https://github.com/koltensaccount/obsidian-callout-links`
+3. Enable **Callout Links** in **Settings -> Community plugins**.
+
 ### Manual installation
 1. Download `main.js`, `manifest.json`, and `styles.css` from the latest GitHub Release.
 2. Copy them into `<your-vault>/.obsidian/plugins/callout-links/`.
 3. Reload Obsidian and enable **Callout Links** in **Settings -> Community plugins**.
+
+---
+
+## FAQ
+
+**What happens if I disable or uninstall Callout Links?**
+Nothing breaks. Every link (`[[Note#^id|word]]`) and embed (`![[Note#^id]]`) is plain Obsidian Markdown, so your notes stay intact and clickable.
+
+**What happens if I rename or move a note that contains linked callouts?**
+Obsidian automatically updates standard wiki-links when you rename or move files. If you move a callout block to a different note while keeping its `^block-id`, Callout Links also locates and recovers the moved callout automatically.
+
+**Does it work with my theme or Callout Manager?**
+Yes. Callout Links ships no opinionated callout styling, so it works cleanly with default Obsidian, Callout Manager, and any community theme.
+
+**Does it work on iPad, iPhone, and Android?**
+Yes. Callout Links uses no desktop-only APIs and adapts hover controls and touch targets for mobile devices.
 
 ## Feedback, ideas, and contributing
 
