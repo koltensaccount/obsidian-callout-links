@@ -670,10 +670,11 @@ const {
 } = require('obsidian');
 
 class EnvironmentPicker extends SuggestModal {
-  constructor(app, items, choose, placeholder = 'Search callouts…') {
+  constructor(app, items, choose, placeholder = 'Search callouts…', activeFilePath = '') {
     super(app);
     this.items = items;
     this.choose = choose;
+    this.activeFilePath = activeFilePath || '';
     this.previewComponent = new Component();
     this.previewComponent.load();
     this.setPlaceholder(placeholder);
@@ -683,7 +684,14 @@ class EnvironmentPicker extends SuggestModal {
   getSuggestions(query) {
     const pieces = query.toLowerCase().trim().split(/\s+/).filter(Boolean);
     if (!pieces.length) {
-      return this.items.slice(0, 100);
+      if (!this.activeFilePath) return this.items.slice(0, 100);
+      const currentNote = [];
+      const otherNotes = [];
+      for (const item of this.items) {
+        if (item.filePath === this.activeFilePath) currentNote.push(item);
+        else otherNotes.push(item);
+      }
+      return [...currentNote, ...otherNotes].slice(0, 100);
     }
     const results = this.items.filter(item => {
       const haystack = `${item.title} ${item.type} ${item.filePath} ${item.id || ''} ${item.body || ''}`.toLowerCase();
@@ -697,6 +705,9 @@ class EnvironmentPicker extends SuggestModal {
       const aRank = aTitle === needle ? 0 : aTitle.startsWith(needle) ? 1 : 2;
       const bRank = bTitle === needle ? 0 : bTitle.startsWith(needle) ? 1 : 2;
       if (aRank !== bRank) return aRank - bRank;
+      const aLocal = this.activeFilePath && a.filePath === this.activeFilePath ? 0 : 1;
+      const bLocal = this.activeFilePath && b.filePath === this.activeFilePath ? 0 : 1;
+      if (aLocal !== bLocal) return aLocal - bLocal;
       const titleCmp = aTitle.localeCompare(bTitle);
       if (titleCmp !== 0) return titleCmp;
       return a.filePath.localeCompare(b.filePath);
@@ -1563,6 +1574,7 @@ module.exports = class CalloutLinksPlugin extends Plugin {
         new Notice('No callouts found in vault.');
         return;
       }
+      const activePath = this.app.workspace.getActiveFile()?.path || '';
       new EnvironmentPicker(this.app, items, async target => {
         try {
           const file = target.file;
@@ -1623,6 +1635,7 @@ module.exports = class CalloutLinksPlugin extends Plugin {
         return;
       }
 
+      const activePath = this.app.workspace.getActiveFile()?.path || '';
       new EnvironmentPicker(this.app, items, async target => {
         try {
           const sameNote = target.file.path === source.path;
