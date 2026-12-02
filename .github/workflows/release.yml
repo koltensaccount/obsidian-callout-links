@@ -16,8 +16,21 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - run: npm run check
       - run: npm run build:check
+      - run: npm test
+      - name: Verify release tag matches manifest and versions
+        run: |
+          node -e "
+            const tag = process.env.GITHUB_REF_NAME;
+            const manifest = require('./manifest.json');
+            const versions = require('./versions.json');
+            if (manifest.version !== tag) {
+              throw new Error('manifest.json version (' + manifest.version + ') does not match tag (' + tag + ')');
+            }
+            if (!versions[tag]) {
+              throw new Error('versions.json is missing entry for tag (' + tag + ')');
+            }
+          "
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}

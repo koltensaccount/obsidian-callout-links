@@ -226,6 +226,7 @@ class EditCalloutModal extends Modal {
     const modeBtn = controlsRow.createEl('button', {
       text: 'Raw Markdown',
       cls: 'cl-mode-btn',
+      attr: { type: 'button' },
     });
     modeBtn.addEventListener('click', () => {
       this.isRawMode = !this.isRawMode;
@@ -240,6 +241,10 @@ class EditCalloutModal extends Modal {
         const parsedAgain = core.parseCalloutBody(rawArea.value);
         if (parsedAgain) {
           this.currentType = parsedAgain.type;
+          if (![...typeSelect.options].some(opt => opt.value === this.currentType)) {
+            const label = this.currentType.charAt(0).toUpperCase() + this.currentType.slice(1);
+            typeSelect.createEl('option', { value: this.currentType, text: label });
+          }
           typeSelect.value = this.currentType;
           this.currentFold = parsedAgain.fold;
           foldSelect.value = this.currentFold || '';
@@ -322,12 +327,13 @@ class EditCalloutModal extends Modal {
     });
 
     const buttons = actionsRow.createDiv({ cls: 'cl-button-group' });
-    const cancelBtn = buttons.createEl('button', { text: 'Cancel' });
+    const cancelBtn = buttons.createEl('button', { text: 'Cancel', attr: { type: 'button' } });
     cancelBtn.addEventListener('click', () => this.close());
 
     const saveBtn = buttons.createEl('button', {
       text: 'Save changes',
       cls: 'mod-cta',
+      attr: { type: 'button' },
     });
 
     const doSave = async () => {
@@ -431,15 +437,15 @@ class CalloutLinksSettingTab extends PluginSettingTab {
       return set ? [...set] : [];
     };
 
-    const saveTypes = async list => {
+    const saveTypes = async (list, { refocus = false } = {}) => {
       const clean = [...new Set(list.map(t => t.trim().toLowerCase()).filter(Boolean))];
       this.plugin.settings.calloutTypes = clean.join(', ');
       await this.plugin.saveSettings();
       this.plugin.scheduleReindex();
-      renderTypesUI();
+      renderTypesUI({ refocus });
     };
 
-    const renderTypesUI = () => {
+    const renderTypesUI = ({ refocus = false } = {}) => {
       controlWrap.empty();
       const selected = parseTypes(this.plugin.settings.calloutTypes);
       const selectedSet = new Set(selected);
@@ -460,6 +466,7 @@ class CalloutLinksSettingTab extends PluginSettingTab {
             text: '×',
             attr: { type: 'button', 'aria-label': `Remove ${type}` },
           });
+          removeBtn.addEventListener('mousedown', e => e.preventDefault());
           removeBtn.addEventListener('click', () => {
             void saveTypes(selected.filter(t => t !== type));
           });
@@ -477,7 +484,7 @@ class CalloutLinksSettingTab extends PluginSettingTab {
         },
       });
 
-      const commitInput = () => {
+      const commitInput = ({ refocusAfter = false } = {}) => {
         const raw = input.value.trim();
         if (!raw) return;
         const additions = raw
@@ -486,21 +493,21 @@ class CalloutLinksSettingTab extends PluginSettingTab {
           .filter(Boolean);
         if (additions.length) {
           input.value = '';
-          void saveTypes([...selected, ...additions]);
+          void saveTypes([...selected, ...additions], { refocus: refocusAfter });
         }
       };
 
       input.addEventListener('keydown', e => {
         if (e.key === 'Enter' || e.key === ',') {
           e.preventDefault();
-          commitInput();
+          commitInput({ refocusAfter: true });
         } else if (e.key === 'Backspace' && !input.value && selected.length) {
           e.preventDefault();
-          void saveTypes(selected.slice(0, -1));
+          void saveTypes(selected.slice(0, -1), { refocus: true });
         }
       });
       input.addEventListener('blur', () => {
-        if (input.value.trim()) commitInput();
+        if (input.value.trim()) commitInput({ refocusAfter: false });
       });
 
       inputRow.addEventListener('click', e => {
@@ -513,6 +520,7 @@ class CalloutLinksSettingTab extends PluginSettingTab {
           text: 'Reset to all',
           attr: { type: 'button' },
         });
+        clearBtn.addEventListener('mousedown', e => e.preventDefault());
         clearBtn.addEventListener('click', () => {
           void saveTypes([]);
         });
@@ -537,6 +545,7 @@ class CalloutLinksSettingTab extends PluginSettingTab {
               'aria-pressed': isActive ? 'true' : 'false',
             },
           });
+          pill.addEventListener('mousedown', e => e.preventDefault());
           pill.addEventListener('click', () => {
             if (isActive) {
               void saveTypes(selected.filter(t => t !== type));
@@ -546,6 +555,8 @@ class CalloutLinksSettingTab extends PluginSettingTab {
           });
         }
       }
+
+      if (refocus) input.focus();
     };
 
     renderTypesUI();
@@ -671,7 +682,7 @@ module.exports = class CalloutLinksPlugin extends Plugin {
     this.discoveredTypes = new Set(); // all callout types seen across the vault
     this.indexReady = false;
     this.titleDetachers = new Set();
-    this.embedCleanups = new Set();
+    this.embedCleanups = new Map(); // HTMLElement -> Set<Function>
     this._indexGen = 0;
     this._reindexTimer = null;
 
@@ -760,15 +771,22 @@ module.exports = class CalloutLinksPlugin extends Plugin {
       this.handleCalloutReferenceHover(event);
     });
 
-    // Hide any floating reference popover when scrolling or switching notes
+    // Hide any floating reference popover when scrolling outside it, pressing Escape, or switching notes
     this.registerDomEvent(
       document,
       'scroll',
-      () => {
-        if (this._refPopover) this.hideCalloutRefPopover();
+      event => {
+        if (this._refPopover && !(event.target instanceof Node && this._refPopover.contains(event.target))) {
+          this.hideCalloutRefPopover();
+        }
       },
       { capture: true, passive: true }
     );
+    this.registerDomEvent(document, 'keydown', event => {
+      if (event.key === 'Escape' && this._refPopover) {
+        this.hideCalloutRefPopover();
+      }
+    });
     this.registerEvent(
       this.app.workspace.on('active-leaf-change', () => {
         if (this._refPopover) this.hideCalloutRefPopover();
@@ -877,7 +895,12 @@ module.exports = class CalloutLinksPlugin extends Plugin {
   onunload() {
     if (this._reindexTimer) { clearTimeout(this._reindexTimer); this._reindexTimer = null; }
     this.hideCalloutRefPopover();
-    if (this.embedCleanups) { for (const fn of this.embedCleanups) fn(); this.embedCleanups.clear(); }
+    if (this.embedCleanups) {
+      for (const fns of this.embedCleanups.values()) {
+        for (const fn of fns) fn();
+      }
+      this.embedCleanups.clear();
+    }
     if (this._domFlushFrame !== null && this._domFlushFrame !== undefined) {
       cancelAnimationFrame(this._domFlushFrame);
       this._domFlushFrame = null;
@@ -1416,8 +1439,26 @@ module.exports = class CalloutLinksPlugin extends Plugin {
     embed.classList.add('cl-replaced-embed');
   }
 
+  addEmbedCleanup(embedEl, fn) {
+    if (!this.embedCleanups) return;
+    let fns = this.embedCleanups.get(embedEl);
+    if (!fns) {
+      fns = new Set();
+      this.embedCleanups.set(embedEl, fns);
+    }
+    fns.add(fn);
+  }
+
   recoverVisibleEmbeds() {
     if (!this.indexReady) return;
+    if (this.embedCleanups) {
+      for (const [embed, fns] of this.embedCleanups) {
+        if (!embed.isConnected) {
+          for (const fn of fns) fn();
+          this.embedCleanups.delete(embed);
+        }
+      }
+    }
     for (const [embed, record] of this.recoveredEmbeds) {
       if (!embed.isConnected) this.removeRecoveredEmbed(embed, record);
     }
@@ -1512,13 +1553,19 @@ module.exports = class CalloutLinksPlugin extends Plugin {
       let matchCount = 0;
       let firstLine = 0;
       for (const ref of allRefs) {
-        const linkStr = String(ref.link || '').toLowerCase();
-        if (linkStr.endsWith(targetNeedle)) {
-          if (matchCount === 0 && ref.position?.start?.line !== undefined) {
-            firstLine = ref.position.start.line;
-          }
-          matchCount++;
+        const rawLink = String(ref.link || '');
+        const hashIdx = rawLink.indexOf('#^');
+        if (hashIdx === -1) continue;
+        if (rawLink.slice(hashIdx).toLowerCase() !== targetNeedle) continue;
+        const linkPath = rawLink.slice(0, hashIdx);
+        const destPath = linkPath
+          ? this.app.metadataCache.getFirstLinkpathDest(linkPath, fromPath)?.path
+          : fromPath;
+        if (destPath !== sourceFilePath) continue;
+        if (matchCount === 0 && ref.position?.start?.line !== undefined) {
+          firstLine = ref.position.start.line;
         }
+        matchCount++;
       }
       if (matchCount > 0) {
         results.push({ file: fromFile, path: fromPath, basename: fromFile.basename, count: matchCount, line: firstLine });
@@ -1550,6 +1597,9 @@ module.exports = class CalloutLinksPlugin extends Plugin {
   handleCalloutReferenceHover(event) {
     if (!this.settings?.showCalloutReferences) {
       this.hideCalloutRefPopover();
+      return;
+    }
+    if (typeof window !== 'undefined' && window.matchMedia?.('(hover: none)').matches) {
       return;
     }
     const target = event.target;
@@ -1625,8 +1675,10 @@ module.exports = class CalloutLinksPlugin extends Plugin {
     }
 
     const rect = callout.getBoundingClientRect();
-    const left = Math.min(window.innerWidth - 250, Math.max(12, rect.right - 230));
-    const top = Math.max(12, rect.top - 6);
+    const popWidth = popover.offsetWidth || 230;
+    const popHeight = popover.offsetHeight || 120;
+    const left = Math.max(12, Math.min(window.innerWidth - popWidth - 12, rect.right - popWidth));
+    const top = Math.max(12, Math.min(window.innerHeight - popHeight - 12, rect.top - 6));
     popover.style.left = `${left}px`;
     popover.style.top = `${top}px`;
 
@@ -1658,9 +1710,9 @@ module.exports = class CalloutLinksPlugin extends Plugin {
     } else if (isMod) {
       const editorLink = targetEl.closest('.cm-hmd-internal-link, .cm-underline');
       if (editorLink) {
-        const activeView = this.app.workspace.getActiveViewOfType(MarkdownView);
-        if (activeView && activeView.containerEl.contains(editorLink)) {
-          href = this.extractLinktextFromHoverTarget(editorLink, activeView, event);
+        const targetView = this.getActiveOrTargetMarkdownView(editorLink);
+        if (targetView && targetView.containerEl.contains(editorLink)) {
+          href = this.resolveLinktextAtElement(targetView, editorLink, event);
           openNewLeaf = Boolean(event.shiftKey);
         }
       }
@@ -1670,7 +1722,10 @@ module.exports = class CalloutLinksPlugin extends Plugin {
     const parsed = embedNavigation.parseEmbedSrc(href);
     if (!parsed) return;
 
-    const sourcePath = this.app.workspace.getActiveFile()?.path || '';
+    const sourcePath =
+      this.getActiveOrTargetMarkdownView(targetEl)?.file?.path ||
+      this.app.workspace.getActiveFile()?.path ||
+      '';
     const resolvedEnv = this.resolveCallout(parsed, sourcePath);
     if (!resolvedEnv?.file) return;
 
@@ -1737,7 +1792,8 @@ module.exports = class CalloutLinksPlugin extends Plugin {
         if (attempt < 15) requestAnimationFrame(() => tryFlash(attempt + 1));
         return;
       }
-      match.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      const reducedMotion = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+      match.scrollIntoView({ block: 'center', behavior: reducedMotion ? 'auto' : 'smooth' });
       match.classList.remove('cl-callout-flash');
       void match.offsetWidth;
       match.classList.add('cl-callout-flash');
@@ -1796,7 +1852,7 @@ module.exports = class CalloutLinksPlugin extends Plugin {
             delete embedEl._clObserver;
           }
         }, 5000);
-        this.embedCleanups.add(() => {
+        this.addEmbedCleanup(embedEl, () => {
           clearTimeout(obsTimer);
           if (embedEl._clObserver) {
             embedEl._clObserver.disconnect();
@@ -1828,7 +1884,7 @@ module.exports = class CalloutLinksPlugin extends Plugin {
         void this.startInPlaceEdit(embedEl, { path: linkPath, id: blockId }, ctx);
       };
       embedEl.addEventListener('dblclick', onDblClick);
-      this.embedCleanups.add(() => {
+      this.addEmbedCleanup(embedEl, () => {
         embedEl.removeEventListener('dblclick', onDblClick);
         delete embedEl._clDblClickAttached;
         embedEl.removeClass('cl-callout-embed');
@@ -1905,7 +1961,7 @@ module.exports = class CalloutLinksPlugin extends Plugin {
     });
 
     calloutTitle.appendChild(btn);
-    this.embedCleanups.add(() => btn.remove());
+    this.addEmbedCleanup(embedEl, () => btn.remove());
   }
 
   async startInPlaceEdit(embedEl, link, ctx) {
@@ -1938,7 +1994,7 @@ module.exports = class CalloutLinksPlugin extends Plugin {
 
     // Empty content and build inline editor
     contentEl.empty();
-    const wrapper = contentEl.createDiv({ cls: 'cl-inline-editor-wrapper' });
+    const wrapper = contentEl.createDiv({ cls: 'cl-inline-editor-wrap' });
 
     const textarea = wrapper.createEl('textarea', {
       cls: 'cl-inline-textarea',
@@ -1957,28 +2013,33 @@ module.exports = class CalloutLinksPlugin extends Plugin {
     setTimeout(adjustHeight, 0);
 
     // Toolbar
-    const toolbar = wrapper.createDiv({ cls: 'cl-inline-toolbar' });
+    const toolbar = wrapper.createDiv({ cls: 'cl-inline-actions' });
     toolbar.createSpan({
       cls: 'cl-inline-hint',
-      text: '⌘Enter to save · Esc to cancel',
+      text: `${Platform?.isMacOS ? '⌘' : 'Ctrl+'}Enter to save · Esc to cancel`,
     });
 
-    const btnGroup = toolbar.createDiv({ cls: 'cl-inline-btn-group' });
+    const btnGroup = toolbar.createDiv({ cls: 'cl-inline-buttons' });
 
     const cancelBtn = btnGroup.createEl('button', {
       cls: 'cl-inline-btn cl-inline-cancel',
       text: 'Cancel',
+      attr: { type: 'button' },
     });
 
     const advancedBtn = btnGroup.createEl('button', {
       cls: 'cl-inline-btn cl-inline-advanced',
       text: 'Advanced…',
-      attr: { title: 'Open full modal to edit title, callout type, or fold state' },
+      attr: {
+        type: 'button',
+        'aria-label': 'Open full modal to edit title, callout type, or fold state',
+      },
     });
 
     const saveBtn = btnGroup.createEl('button', {
       cls: 'cl-inline-btn cl-inline-save mod-cta',
       text: 'Save',
+      attr: { type: 'button' },
     });
 
     let isClosed = false;
