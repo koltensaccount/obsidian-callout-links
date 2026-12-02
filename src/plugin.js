@@ -67,9 +67,15 @@ class EnvironmentPicker extends SuggestModal {
     metaRow.createSpan({ text: item.filePath, cls: 'cl-suggestion-path' });
 
     if (item.body?.trim()) {
-      const preview = item.body.trim().split(/\n\s*\n/)[0];
+      const compactPreview = item.body
+        .trim()
+        // Convert display math blocks into compact inline math so formulas stay left-aligned and never slice vertically
+        .replace(/\$\$\s*([\s\S]*?)\s*\$\$/g, (_, eq) => `$${eq.trim().replace(/\s*\n\s*/g, ' ')}$`)
+        // Collapse blank lines and line breaks into a single calm preview paragraph
+        .replace(/\s*\n\s*/g, ' ')
+        .trim();
       const previewEl = el.createDiv({ cls: 'cl-suggestion-preview' });
-      void MarkdownRenderer.render(this.app, preview, previewEl, item.filePath, this.previewComponent);
+      void MarkdownRenderer.render(this.app, compactPreview, previewEl, item.filePath, this.previewComponent);
     }
   }
 
@@ -555,6 +561,16 @@ module.exports = class CalloutLinksPlugin extends Plugin {
       this.handleEditorLinkHover(event);
     });
 
+    // Intercept clicks on callout links so Live Preview stays rendered instead of unfolding into raw Markdown
+    this.registerDomEvent(
+      document.body,
+      'click',
+      event => {
+        this.handleCalloutLinkClick(event);
+      },
+      true
+    );
+
     // MarkdownPostProcessor: synchronized embed controls and source-title navigation
     this.registerMarkdownPostProcessor((el, ctx) => {
       this.attachEditButtonsToEmbeds(el, ctx);
@@ -892,12 +908,7 @@ module.exports = class CalloutLinksPlugin extends Plugin {
           const editor = this.activeEditorFor(file);
           const text = editor ? editor.getValue() : await this.app.vault.cachedRead(file);
           const current = core.findSameEnvironment(text, target);
-          const line = text.slice(0, current.start).split('\n').length - 1;
-          const leaf = this.app.workspace.getLeaf(false);
-          await leaf.openFile(file, {
-            active: true,
-            eState: { line, ...(current.id ? { subpath: `#^${current.id}` } : {}) },
-          });
+          await this.openCalloutCleanly(file, current, { newLeaf: false });
         } catch (error) {
           new Notice(error instanceof Error ? error.message : String(error), 8500);
         }
@@ -1203,7 +1214,7 @@ module.exports = class CalloutLinksPlugin extends Plugin {
       const record = { wrapper, component, path: target.file.path, snippet: target.snippet };
       this.recoveredEmbeds.set(embed, record);
       const markdown = core.formatCallout({ ...target, title: target.rawTitle });
-      void MarkdownRenderer.renderMarkdown(markdown, wrapper, target.file.path, component).then(() => {
+      void MarkdownRenderer.render(this.app, markdown, wrapper, target.file.path, component).then(() => {
         if (this.recoveredEmbeds.get(embed) !== record || !embed.isConnected) return;
         this.attachButtonToEmbed(wrapper, { sourcePath });
         record.ready = true;
@@ -1243,6 +1254,115 @@ module.exports = class CalloutLinksPlugin extends Plugin {
     return named instanceof TFile ? { file: named, id: blockId } : null;
   }
 
+  handleCalloutLinkClick(event) {
+    if (event.button !== 0 || event.defaultPrevented) return;
+    const targetEl = event.target;
+    if (!(targetEl instanceof HTMLElement)) return;
+    if (targetEl.closest('.prompt, .modal, .cl-embed-edit-btn, .cl-source-title-link')) return;
+
+    const isMod = Keymap?.isModEvent
+      ? Keymap.isModEvent(event)
+      : Boolean(event.metaKey || event.ctrlKey);
+
+    let href = null;
+    let openNewLeaf = false;
+
+    const readingLink = targetEl.closest('a.internal-link[data-href*="#^"]');
+    if (readingLink) {
+      href = readingLink.getAttribute('data-href');
+      openNewLeaf = isMod;
+    } else if (isMod) {
+      const editorLink = targetEl.closest('.cm-hmd-internal-link, .cm-underline');
+      if (editorLink) {
+        const activeView = this.app.workspace.getActiveViewOfType(MarkdownView);
+        if (activeView && activeView.containerEl.contains(editorLink)) {
+          href = this.extractLinktextFromHoverTarget(editorLink, activeView, event);
+          openNewLeaf = Boolean(event.shiftKey);
+        }
+      }
+    }
+
+    if (!href || !href.includes('#^')) return;
+    const parsed = embedNavigation.parseEmbedSrc(href);
+    if (!parsed) return;
+
+    const sourcePath = this.app.workspace.getActiveFile()?.path || '';
+    const resolvedEnv = this.resolveCallout(parsed, sourcePath);
+    if (!resolvedEnv?.file) return;
+
+    event.preventDefault();
+    event.stopPropagation();
+    void this.openCalloutCleanly(resolvedEnv.file, resolvedEnv, { newLeaf: openNewLeaf });
+  }
+
+  async openCalloutCleanly(file, targetEnv, { newLeaf = false } = {}) {
+    const leaf = this.app.workspace.getLeaf(newLeaf);
+    await leaf.openFile(file, { active: true });
+
+    const view = leaf.view;
+    if (!(view instanceof MarkdownView)) return;
+
+    const editor = view.editor;
+    const text = editor ? editor.getValue() : await this.app.vault.cachedRead(file);
+    let current = targetEnv;
+    try {
+      current = core.findSameEnvironment(text, targetEnv);
+    } catch (_) {}
+
+    const startLine = text.slice(0, current.start).split('\n').length - 1;
+    const endLine = text.slice(0, Math.max(current.start, current.end - 1)).split('\n').length - 1;
+
+    if (view.getMode && view.getMode() === 'preview') {
+      await leaf.openFile(file, {
+        active: true,
+        eState: { line: startLine, ...(current.id ? { subpath: `#^${current.id}` } : {}) },
+      });
+      return;
+    }
+
+    if (editor) {
+      // Place cursor strictly outside the callout so Live Preview keeps it rendered and readable
+      const lineCount = editor.lineCount();
+      const safeLine = startLine > 0
+        ? startLine - 1
+        : Math.min(endLine + 1, Math.max(0, lineCount - 1));
+      editor.setCursor({ line: safeLine, ch: 0 });
+      editor.scrollIntoView(
+        { from: { line: startLine, ch: 0 }, to: { line: endLine, ch: 0 } },
+        true
+      );
+      this.flashRenderedCallout(view.containerEl, current);
+    }
+  }
+
+  flashRenderedCallout(containerEl, env) {
+    if (!containerEl || !env) return;
+    const targetType = (env.type || '').toLowerCase();
+    const targetTitle = (env.title || '').trim().toLowerCase();
+
+    const tryFlash = (attempt = 0) => {
+      const callouts = [...containerEl.querySelectorAll(`.callout[data-callout="${targetType}"]`)].filter(
+        el => !el.closest('.internal-embed')
+      );
+      let match = callouts.find(el => {
+        const inner = el.querySelector(':scope > .callout-title > .callout-title-inner');
+        return inner && inner.textContent.trim().toLowerCase() === targetTitle;
+      });
+      if (!match && callouts.length === 1) match = callouts[0];
+      if (!match) {
+        if (attempt < 5) requestAnimationFrame(() => tryFlash(attempt + 1));
+        return;
+      }
+      match.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      match.classList.remove('cl-callout-flash');
+      void match.offsetWidth;
+      match.classList.add('cl-callout-flash');
+      setTimeout(() => match.classList.remove('cl-callout-flash'), 1700);
+    };
+
+    requestAnimationFrame(() => tryFlash(0));
+  }
+
   async navigateToCalloutSource(link, sourcePath, event) {
     const resolved = this.resolveSourceLinkTarget(link.path, link.id, sourcePath);
     if (!resolved?.file) return;
@@ -1251,6 +1371,11 @@ module.exports = class CalloutLinksPlugin extends Plugin {
     const newLeaf = Keymap?.isModEvent
       ? Keymap.isModEvent(event)
       : Boolean(event?.metaKey || event?.ctrlKey || event?.button === 1);
+    const env = this.resolveCallout({ path: resolved.file.path, id: resolved.id }, sourcePath);
+    if (env) {
+      await this.openCalloutCleanly(resolved.file, env, { newLeaf });
+      return;
+    }
     const leaf = this.app.workspace.getLeaf(newLeaf);
     await leaf.openFile(resolved.file, {
       active: true,
