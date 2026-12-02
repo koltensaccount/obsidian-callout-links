@@ -1,48 +1,56 @@
 # Callout Links
 
-Keyboard-first linking, vault-wide search, and seamless synchronized embeds for Obsidian callouts.
+![Highlighting a word in Obsidian, pressing Option+L to link it to a Group definition callout, hovering to preview, and clicking to jump to the source note](assets/demo-link-callout.gif)
 
-Turn any callout in your notes (definitions, theorems, quotes, rules, or warnings) into a reusable, linkable block across your entire vault without creating hundreds of tiny atomic files.
+Link selected text to any callout, search callouts across your vault, and insert synchronized callout embeds you can edit from anywhere. Works with any callout type and any Obsidian theme, on desktop and mobile.
 
-![Callout Links: Highlight any word, link it to a callout, hover to preview, and click to jump](assets/demo-link-callout.gif)
-*Highlight a term, press `⌥ L` to link it, hover for an instant preview, and click to jump straight to the source note — shown with [Mathematical Typesetting System](https://github.com/koltensaccount/obsidian-mathematical-typesetting-system) (Light).*
+- **Highlight a word, link to any callout.** Select a term, press one shortcut, and pick a callout. Callout Links writes a standard `[[Note#^id|word]]` link and adds a clean block ID to the source callout automatically.
+- **Embed once, edit from anywhere.** Run the same command with nothing selected to insert a seamless synchronized embed (`![[Note#^id]]`), then click the pencil or double-click to edit the source note in place.
+- **Plain Markdown, zero lock-in.** Everything is stored as standard Obsidian block links and transclusions, offline in your vault. If you ever turn Callout Links off, all of your links and embeds keep working.
 
-![Callout Links: Edit a synchronized callout embed in Treatise](assets/demo-sync-embed.gif)
-*Hover a synchronized callout embed to edit its canonical source with live preview — shown with [Treatise](https://github.com/koltensaccount/obsidian-treatise) (Dark).*
+---
 
-![Callout Links: Search all callouts across your vault with Cmd/Ctrl+L](assets/demo-search-callouts.gif)
-*Press `⌘ L` to search callouts across your entire vault and jump straight to the rendered block — shown with [Treatise](https://github.com/koltensaccount/obsidian-treatise) (Light).*
+## Synchronized embeds you can edit in place
 
-## Features
+![Hovering a synchronized Lagrange's Theorem callout embed, opening the source editor modal, editing with live preview, and saving](assets/demo-sync-embed.gif)
 
-### 1. One-Hotkey Smart Link or Embed
-Assign a single shortcut (recommended: `⌥ L` / `Alt+L`) to **`Callout Links: Insert callout reference`**:
-- **Text selected:** Highlight a word or phrase (e.g. `group`), trigger the command, and pick a callout to insert `[[Algebra/Groups and Subgroups#^def-group|group]]`. A clean block ID (`^def-group`) is added automatically if the source callout does not have one yet.
-- **Nothing selected:** Trigger the same command with no selection to insert a synchronized embed `![[Algebra/Groups and Subgroups#^def-group]]`. Embedded callouts render cleanly without heavy transclusion frames and stay in sync with their source note.
+Embedded callouts render cleanly without heavy transclusion frames.
 
-### 2. Navigate and Edit Synchronized Embeds Safely
-- **Click to jump to source:** Click the title of any embedded callout to open its source note (`Cmd/Ctrl+Click` opens in a new tab).
-- **Edit from anywhere:** Hover over an embedded callout and click the edit pencil, double-click to edit in place, right-click and choose **Edit synchronized callout**, or run **Edit the source of a synchronized callout at cursor**.
-- **Structured source editor:** Edit callout type, fold state, title, and body with a live rendered preview and native undo support.
+- **Click the title** of an embedded callout to jump straight to its source note (`Cmd/Ctrl+Click` opens in a new tab).
+- **Hover and click the pencil** (or double-click the embed) to edit the source callout in place, or open the structured editor with callout type, fold state, title, body, and a live preview.
+- **Safe edits:** If the source note changed in another tab, Callout Links refuses to overwrite it and asks you to reopen instead of losing text.
 
-### 3. Theme-Agnostic on Desktop and Mobile
-- Ships zero opinionated callout styling, so it works cleanly with default Obsidian and any community theme (including [Mathematical Typesetting System](https://github.com/koltensaccount/obsidian-mathematical-typesetting-system) and [Treatise](https://github.com/koltensaccount/obsidian-treatise)).
-- Works across macOS, Windows, Linux, iOS, and iPadOS.
+## Search every callout in your vault
+
+![Pressing Command+L to search callouts across the vault, filtering to Lagrange's Theorem, and jumping directly to the rendered callout](assets/demo-search-callouts.gif)
+
+Find any definition, theorem, quote, rule, or note callout across your vault by title, type, folder, or body text.
+
+- **Readable jumps in Live Preview:** Jumping from search, clicking a callout link, or clicking an embed title centers the callout and flashes a soft accent highlight without unfolding it into raw `> [!callout]` Markdown.
+- **Compact previews:** Display math renders inline inside search results and embedded attachments show clean labels so results stay fast and scannable.
+
+---
 
 ## Settings
 
 Open **Settings -> Callout Links**:
+
 - **Callout types to index:** Leave blank to index all callouts in your vault. If you use callouts heavily for general notes, listing only the specific types you want to link (for example: `definition, theorem, lemma, corollary, quote, rule`) keeps search fast and focused.
-- **Clickable titles on embedded callouts:** Toggle source-note navigation when clicking an embedded callout's title.
+- **Clickable titles on embedded callouts:** Turn source-note navigation on or off when clicking an embedded callout's title.
 
 ## Commands
 
-Assign your preferred hotkeys in **Settings -> Hotkeys**:
-- **Insert callout reference:** Smart link when text is selected, synchronized embed when nothing is selected.
-- **Search callouts:** Jump directly to any indexed callout in your vault.
-- **Link selected text to a callout:** Link-only command.
-- **Insert a synchronized callout:** Embed-only command.
-- **Edit the source of a synchronized callout at cursor:** Open the source editor for an embedded callout.
+Assign shortcuts in **Settings -> Hotkeys** (for example `⌥ L` for insert, `⌘ L` for search, and `⌥ ⇧ E` for edit):
+
+| Command | What it does |
+| :--- | :--- |
+| **Insert callout reference** | Links selected text to a callout, or inserts a synchronized embed when nothing is selected. |
+| **Search callouts** | Searches all indexed callouts across your vault and jumps to the one you pick. |
+| **Link selected text to a callout** | Link-only version of the insert command. |
+| **Insert a synchronized callout** | Embed-only version of the insert command. |
+| **Edit the source of a synchronized callout at cursor** | Opens the source editor for an embedded callout in the current note. |
+
+---
 
 ## Installation
 
@@ -50,19 +58,25 @@ Assign your preferred hotkeys in **Settings -> Hotkeys**:
 1. Open **Settings -> Community plugins -> Browse**.
 2. Search for **Callout Links**, click **Install**, then **Enable**.
 
-### Manual Installation
+### Manual installation
 1. Download `main.js`, `manifest.json`, and `styles.css` from the latest GitHub Release.
-2. Place them in `<your-vault>/.obsidian/plugins/callout-links/`.
+2. Copy them into `<your-vault>/.obsidian/plugins/callout-links/`.
 3. Reload Obsidian and enable **Callout Links** in **Settings -> Community plugins**.
+
+## Themes shown in the demos
+
+Callout Links is theme-agnostic and ships no callout restyling. The demos above use:
+- [Mathematical Typesetting System](https://github.com/koltensaccount/obsidian-mathematical-typesetting-system) (Light)
+- [Treatise](https://github.com/koltensaccount/obsidian-treatise) (Light and Dark)
 
 ## Development
 
-Requires Node.js 22+:
+Requires Node.js 22+ (zero external runtime dependencies):
 
 ```bash
 npm run build        # Build main.js and styles.css from src/
-npm run build:check  # Verify generated files are up to date
-npm test             # Run automated unit tests
+npm run build:check  # Verify generated files match src/
+npm test             # Run automated tests
 npm run check        # Build and test
 ```
 

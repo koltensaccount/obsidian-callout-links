@@ -3,7 +3,7 @@
   "name": "Callout Links",
   "version": "1.0.0",
   "minAppVersion": "1.6.0",
-  "description": "Keyboard-first linking, vault-wide search, and seamless synchronized embeds for callouts.",
+  "description": "Link text to callouts, search callouts across your vault, and insert synchronized callout embeds you can edit from anywhere.",
   "author": "koltensaccount",
   "authorUrl": "https://github.com/koltensaccount",
   "isDesktopOnly": false
