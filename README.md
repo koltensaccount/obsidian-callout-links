@@ -73,6 +73,13 @@ Assign shortcuts in **Settings -> Hotkeys** (for example `‚å• L` for insert, `‚å
 2. Copy them into `<your-vault>/.obsidian/plugins/callout-links/`.
 3. Reload Obsidian and enable **Callout Links** in **Settings -> Community plugins**.
 
+## Feedback, ideas, and contributing
+
+Suggestions, workflow ideas, bug reports, and pull requests are very welcome:
+- **Ideas & questions:** [GitHub Discussions](https://github.com/koltensaccount/obsidian-callout-links/discussions)
+- **Bug reports & feature requests:** [GitHub Issues](https://github.com/koltensaccount/obsidian-callout-links/issues)
+- **Contributing:** See [CONTRIBUTING.md](CONTRIBUTING.md) for local setup and PR guidelines.
+
 ## Themes shown in the demos
 
 Callout Links is theme-agnostic and works with any Obsidian theme. The demos above use:
