@@ -646,29 +646,53 @@
 }
 
 .cl-action-btn {
-  --cl-btn-accent: var(--interactive-accent);
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 7px;
-  min-height: 36px;
-  padding: 6px 13px;
-  border-radius: var(--radius-m, 7px);
-  border: 1px solid color-mix(in srgb, var(--cl-btn-accent) 28%, var(--background-modifier-border));
-  background: color-mix(in srgb, var(--cl-btn-accent) 11%, var(--background-primary));
-  color: var(--text-normal);
+  min-height: 38px;
+  padding: 7px 15px;
+  border-radius: var(--radius-m, 8px);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: #1a1a1a;
+  color: #ffffff;
   font-size: var(--font-ui-small);
-  font-weight: 500;
+  font-weight: 600;
+  letter-spacing: 0.01em;
   text-decoration: none;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.42);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.26);
   cursor: pointer;
-  transition: background-color 0.14s ease, border-color 0.14s ease, transform 0.14s ease;
+  transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease;
+}
+
+.cl-action-btn::before {
+  content: "";
+  position: absolute;
+  inset: -16px;
+  z-index: -2;
+  filter: blur(12px) saturate(1.25);
+  transform: scale(1.04);
+  transition: transform 0.25s ease, filter 0.25s ease;
+}
+
+.cl-action-btn::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.10) 0%, rgba(0, 0, 0, 0.22) 100%);
 }
 
 .cl-action-icon {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  color: var(--cl-btn-accent);
+  color: #ffffff;
 }
 
 .cl-action-icon svg {
@@ -676,21 +700,39 @@
   height: 15px;
 }
 
-/* Distinct muted swatches from the signature tapestry palette */
-.cl-action-feedback {
-  --cl-btn-accent: #4c9eb0;
+/* 1. Feedback & ideas — dreamy blurred all-blue tapestry tones */
+.cl-action-feedback::before {
+  background:
+    radial-gradient(circle at 16% 24%, #7fd1df 0%, transparent 52%),
+    radial-gradient(circle at 82% 20%, #2a6894 0%, transparent 56%),
+    radial-gradient(circle at 54% 88%, #47a6bd 0%, transparent 58%),
+    radial-gradient(circle at 12% 86%, #183a5c 0%, transparent 54%),
+    linear-gradient(135deg, #163754 0%, #2b6e8c 55%, #1d4e73 100%);
 }
 
-.cl-action-bug {
-  --cl-btn-accent: #d99126;
+/* 2. Report a bug — dreamy blurred warm orange & red tapestry tones */
+.cl-action-bug::before {
+  background:
+    radial-gradient(circle at 18% 22%, #f4b63d 0%, transparent 50%),
+    radial-gradient(circle at 78% 24%, #d43722 0%, transparent 54%),
+    radial-gradient(circle at 52% 86%, #eb7a1c 0%, transparent 56%),
+    radial-gradient(circle at 88% 82%, #9a1b19 0%, transparent 52%),
+    linear-gradient(135deg, #a62b17 0%, #dc6a18 52%, #b5241c 100%);
 }
 
-.cl-action-sponsor {
-  --cl-btn-accent: #d65045;
+/* 3. Sponsor — dreamy blurred full-rainbow tapestry */
+.cl-action-sponsor::before {
+  background:
+    radial-gradient(circle at 14% 28%, #58b4c4 0%, transparent 48%),
+    radial-gradient(circle at 46% 18%, #f2c438 0%, transparent 48%),
+    radial-gradient(circle at 84% 26%, #e64628 0%, transparent 50%),
+    radial-gradient(circle at 72% 86%, #c82228 0%, transparent 52%),
+    radial-gradient(circle at 28% 84%, #ea821e 0%, transparent 50%),
+    linear-gradient(125deg, #2b6d85 0%, #d98820 50%, #b82322 100%);
 }
 
 .cl-action-btn:focus-visible {
-  outline: 2px solid var(--cl-btn-accent);
+  outline: 2px solid var(--interactive-accent);
   outline-offset: 2px;
 }
 
@@ -730,10 +772,15 @@
   }
 
   .cl-action-btn:hover {
-    color: var(--text-normal);
-    background: color-mix(in srgb, var(--cl-btn-accent) 18%, var(--background-primary));
-    border-color: color-mix(in srgb, var(--cl-btn-accent) 52%, var(--background-modifier-border));
+    color: #ffffff;
+    border-color: rgba(255, 255, 255, 0.36);
     transform: translateY(-1px);
+    box-shadow: 0 5px 16px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.34);
+  }
+
+  .cl-action-btn:hover::before {
+    transform: scale(1.12);
+    filter: blur(10px) saturate(1.38) brightness(1.07);
   }
 }
 
