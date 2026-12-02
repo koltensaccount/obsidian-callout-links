@@ -83,19 +83,25 @@
   margin: 0;
 }
 
-/* Soft highlight flash when jumping to a callout in Live Preview without unfolding it */
+/* Smart, theme-aware temporary highlight flash when jumping to a callout */
 @keyframes cl-callout-flash-anim {
   0% {
-    background-color: color-mix(in srgb, var(--text-highlight-bg) 75%, transparent);
+    background-color: color-mix(in srgb, var(--interactive-accent) 18%, transparent);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--interactive-accent) 42%, transparent);
     border-radius: var(--radius-s, 4px);
+  }
+  25% {
+    background-color: color-mix(in srgb, var(--interactive-accent) 16%, transparent);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--interactive-accent) 36%, transparent);
   }
   100% {
     background-color: transparent;
+    box-shadow: 0 0 0 0 transparent;
   }
 }
 
 .callout.cl-callout-flash {
-  animation: cl-callout-flash-anim 1.6s ease-out;
+  animation: cl-callout-flash-anim 1.15s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 /* Edit Modal */

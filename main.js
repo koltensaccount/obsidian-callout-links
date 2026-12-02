@@ -722,13 +722,21 @@ class EnvironmentPicker extends SuggestModal {
     if (item.body?.trim()) {
       const compactPreview = item.body
         .trim()
+        // Replace embedded images/files with a clean text label instead of rendering huge raw images in the picker
+        .replace(/!\[\[([^\]|]+?)(?:\|([^\]]+))?\]\]/g, (_, target, alias) => {
+          const clean = (alias || target.split('/').pop() || 'Attachment').replace(/\.[^.]+$/, '').trim();
+          return `[${clean || 'Image'}]`;
+        })
+        .replace(/!\[([^\]]*)\]\([^)]+\)/g, (_, alt) => `[${(alt || 'Image').trim()}]`)
         // Convert display math blocks into compact inline math so formulas stay left-aligned and never slice vertically
         .replace(/\$\$\s*([\s\S]*?)\s*\$\$/g, (_, eq) => `$${eq.trim().replace(/\s*\n\s*/g, ' ')}$`)
         // Collapse blank lines and line breaks into a single calm preview paragraph
         .replace(/\s*\n\s*/g, ' ')
         .trim();
-      const previewEl = el.createDiv({ cls: 'cl-suggestion-preview' });
-      void MarkdownRenderer.render(this.app, compactPreview, previewEl, item.filePath, this.previewComponent);
+      if (compactPreview) {
+        const previewEl = el.createDiv({ cls: 'cl-suggestion-preview' });
+        void MarkdownRenderer.render(this.app, compactPreview, previewEl, item.filePath, this.previewComponent);
+      }
     }
   }
 
@@ -2003,14 +2011,14 @@ module.exports = class CalloutLinksPlugin extends Plugin {
       });
       if (!match && callouts.length === 1) match = callouts[0];
       if (!match) {
-        if (attempt < 5) requestAnimationFrame(() => tryFlash(attempt + 1));
+        if (attempt < 15) requestAnimationFrame(() => tryFlash(attempt + 1));
         return;
       }
       match.scrollIntoView({ block: 'center', behavior: 'smooth' });
       match.classList.remove('cl-callout-flash');
       void match.offsetWidth;
       match.classList.add('cl-callout-flash');
-      setTimeout(() => match.classList.remove('cl-callout-flash'), 1700);
+      setTimeout(() => match.classList.remove('cl-callout-flash'), 1250);
     };
 
     requestAnimationFrame(() => tryFlash(0));
