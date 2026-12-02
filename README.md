@@ -4,11 +4,11 @@ Keyboard-first linking, vault-wide search, and seamless synchronized embeds for 
 
 Turn any callout in your notes (definitions, theorems, quotes, rules, or warnings) into a reusable, linkable block across your entire vault without creating hundreds of tiny atomic files.
 
-![Callout Links: Instant search and linking in Mathematical Typesetting System](assets/callout-links-picker.png)
-*Shown with the [Mathematical Typesetting System](https://github.com/koltensaccount/obsidian-mathematical-typesetting-system) theme (Light).*
+![Callout Links: Highlight any word and link it to a callout in Mathematical Typesetting System](assets/demo-link-callout.gif)
+*Highlighting a term and linking it to a callout — shown with the [Mathematical Typesetting System](https://github.com/koltensaccount/obsidian-mathematical-typesetting-system) theme (Light).*
 
-![Callout Links: Synchronized callout embed and modal source editor in Treatise](assets/callout-links-embed-edit.png)
-*Shown with the [Treatise](https://github.com/koltensaccount/obsidian-treatise) theme (Dark).*
+![Callout Links: Edit a synchronized callout embed in Treatise](assets/demo-sync-embed.gif)
+*Editing a synchronized callout embed with live preview — shown with the [Treatise](https://github.com/koltensaccount/obsidian-treatise) theme (Dark).*
 
 ## Features
 
