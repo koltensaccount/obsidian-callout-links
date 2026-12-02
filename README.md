@@ -47,6 +47,7 @@ Open **Settings -> Callout Links**:
 
 - **Callout types to index:** Leave blank to index all callouts in your vault, or list specific callout types (comma-separated, e.g. `definition, theorem, lemma, corollary, quote, rule`) to restrict which callouts appear in search, linking, and synchronized embed editing. Recommended if you already use callouts heavily for general notes.
 - **Clickable titles on embedded callouts:** Turn source-note navigation on or off when clicking an embedded callout's title.
+- **Show where callouts are referenced:** When hovering a callout that is linked or embedded in other notes, show a subtle floating list of every note that references it so you can jump straight there.
 
 ## Commands
 

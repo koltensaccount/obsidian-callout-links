@@ -1055,6 +1055,7 @@ class EditCalloutModal extends Modal {
 const DEFAULT_SETTINGS = {
   calloutTypes: '',
   enableTitleLinks: true,
+  showCalloutReferences: true,
 };
 
 class CalloutLinksSettingTab extends PluginSettingTab {
@@ -1096,6 +1097,18 @@ class CalloutLinksSettingTab extends PluginSettingTab {
           await this.plugin.saveSettings();
         })
       );
+
+    new Setting(containerEl)
+      .setName('Show where callouts are referenced')
+      .setDesc(
+        'When hovering a callout that is linked or embedded elsewhere, show a subtle hover list of every note that references it.'
+      )
+      .addToggle(toggle =>
+        toggle.setValue(this.plugin.settings.showCalloutReferences).onChange(async value => {
+          this.plugin.settings.showCalloutReferences = value;
+          await this.plugin.saveSettings();
+        })
+      );
   }
 }
 
@@ -1123,6 +1136,9 @@ module.exports = class CalloutLinksPlugin extends Plugin {
   }
 
   applySettings() {
+    if (!this.settings.showCalloutReferences) {
+      this.hideCalloutRefPopover();
+    }
     if (!this.settings.enableTitleLinks) {
       for (const detach of this.titleDetachers || []) detach();
       this.titleDetachers?.clear?.();
@@ -1228,10 +1244,26 @@ module.exports = class CalloutLinksPlugin extends Plugin {
       });
     }
 
-    // Register DOM mouseover listener for Live Preview / editing mode hover previews
+    // Register DOM mouseover listener for Live Preview hover previews & callout reference popovers
     this.registerDomEvent(document.body, 'mouseover', event => {
       this.handleEditorLinkHover(event);
+      this.handleCalloutReferenceHover(event);
     });
+
+    // Hide any floating reference popover when scrolling or switching notes
+    this.registerDomEvent(
+      document,
+      'scroll',
+      () => {
+        if (this._refPopover) this.hideCalloutRefPopover();
+      },
+      { capture: true, passive: true }
+    );
+    this.registerEvent(
+      this.app.workspace.on('active-leaf-change', () => {
+        if (this._refPopover) this.hideCalloutRefPopover();
+      })
+    );
 
     // Intercept clicks on callout links so Live Preview stays rendered instead of unfolding into raw Markdown
     this.registerDomEvent(
@@ -1334,6 +1366,7 @@ module.exports = class CalloutLinksPlugin extends Plugin {
 
   onunload() {
     if (this._reindexTimer) { clearTimeout(this._reindexTimer); this._reindexTimer = null; }
+    this.hideCalloutRefPopover();
     if (this.embedCleanups) { for (const fn of this.embedCleanups) fn(); this.embedCleanups.clear(); }
     if (this._domFlushFrame !== null && this._domFlushFrame !== undefined) {
       cancelAnimationFrame(this._domFlushFrame);
@@ -1575,17 +1608,23 @@ module.exports = class CalloutLinksPlugin extends Plugin {
         return;
       }
       const activePath = this.app.workspace.getActiveFile()?.path || '';
-      new EnvironmentPicker(this.app, items, async target => {
-        try {
-          const file = target.file;
-          const editor = this.activeEditorFor(file);
-          const text = editor ? editor.getValue() : await this.app.vault.cachedRead(file);
-          const current = core.findSameEnvironment(text, target);
-          await this.openCalloutCleanly(file, current, { newLeaf: false });
-        } catch (error) {
-          new Notice(error instanceof Error ? error.message : String(error), 8500);
-        }
-      }).open();
+      new EnvironmentPicker(
+        this.app,
+        items,
+        async target => {
+          try {
+            const file = target.file;
+            const editor = this.activeEditorFor(file);
+            const text = editor ? editor.getValue() : await this.app.vault.cachedRead(file);
+            const current = core.findSameEnvironment(text, target);
+            await this.openCalloutCleanly(file, current, { newLeaf: false });
+          } catch (error) {
+            new Notice(error instanceof Error ? error.message : String(error), 8500);
+          }
+        },
+        'Search callouts…',
+        activePath
+      ).open();
     } catch (error) {
       new Notice(error instanceof Error ? error.message : String(error));
     }
@@ -1636,56 +1675,62 @@ module.exports = class CalloutLinksPlugin extends Plugin {
       }
 
       const activePath = this.app.workspace.getActiveFile()?.path || '';
-      new EnvironmentPicker(this.app, items, async target => {
-        try {
-          const sameNote = target.file.path === source.path;
+      new EnvironmentPicker(
+        this.app,
+        items,
+        async target => {
+          try {
+            const sameNote = target.file.path === source.path;
 
-          // Prevent recursive self-embeds (e.g. embedding a definition inside itself)
-          if (mode === 'embed' && sameNote) {
-            if (core.detectSelfEmbed(target, target.file.path, source.path, cursorOffset)) {
-              throw new Error('Cannot embed a callout inside itself.');
+            // Prevent recursive self-embeds (e.g. embedding a definition inside itself)
+            if (mode === 'embed' && sameNote) {
+              if (core.detectSelfEmbed(target, target.file.path, source.path, cursorOffset)) {
+                throw new Error('Cannot embed a callout inside itself.');
+              }
             }
-          }
 
-          // Concurrency safety: check selection hasn't shifted for links
-          if (mode === 'link' && editor.getValue().slice(start, end) !== originalSelection) {
-            throw new Error('The selected text changed. Try again.');
-          }
-
-          const ensured = await this.ensureIdFor(target, sameNote ? editor : null);
-
-          // If a block ID was inserted into the same note above our cursor/selection, shift offsets
-          if (sameNote && ensured.insertionOffset !== null) {
-            if (ensured.insertionOffset <= start) {
-              start += ensured.insertion.length;
-              end += ensured.insertion.length;
+            // Concurrency safety: check selection hasn't shifted for links
+            if (mode === 'link' && editor.getValue().slice(start, end) !== originalSelection) {
+              throw new Error('The selected text changed. Try again.');
             }
-            if (ensured.insertionOffset <= cursorOffset) {
-              cursorOffset += ensured.insertion.length;
+
+            const ensured = await this.ensureIdFor(target, sameNote ? editor : null);
+
+            // If a block ID was inserted into the same note above our cursor/selection, shift offsets
+            if (sameNote && ensured.insertionOffset !== null) {
+              if (ensured.insertionOffset <= start) {
+                start += ensured.insertion.length;
+                end += ensured.insertion.length;
+              }
+              if (ensured.insertionOffset <= cursorOffset) {
+                cursorOffset += ensured.insertion.length;
+              }
             }
-          }
 
-          // Use Obsidian's metadataCache.fileToLinktext for vault-consistent links
-          const linkPath = sameNote
-            ? ''
-            : this.app.metadataCache.fileToLinktext(target.file, source.path, false);
+            // Use Obsidian's metadataCache.fileToLinktext for vault-consistent links
+            const linkPath = sameNote
+              ? ''
+              : this.app.metadataCache.fileToLinktext(target.file, source.path, false);
 
-          if (mode === 'link') {
-            const replacement = core.buildWikiLink(linkPath, ensured.id, selected || target.title, sameNote);
-            editor.replaceRange(replacement, editor.offsetToPos(start), editor.offsetToPos(end));
-            new Notice('Linked to callout.');
-          } else {
-            const embedSyntax = core.buildEmbed(linkPath, ensured.id, sameNote);
-            const currentDoc = editor.getValue();
-            const ins = core.calculateEmbedInsertion(currentDoc, cursorOffset, embedSyntax);
-            editor.replaceRange(ins.insertionText, editor.offsetToPos(ins.replaceStart), editor.offsetToPos(ins.replaceEnd));
-            editor.setCursor(editor.offsetToPos(ins.newCursorOffset));
-            new Notice('Inserted synchronized callout.');
+            if (mode === 'link') {
+              const replacement = core.buildWikiLink(linkPath, ensured.id, selected || target.title, sameNote);
+              editor.replaceRange(replacement, editor.offsetToPos(start), editor.offsetToPos(end));
+              new Notice('Linked to callout.');
+            } else {
+              const embedSyntax = core.buildEmbed(linkPath, ensured.id, sameNote);
+              const currentDoc = editor.getValue();
+              const ins = core.calculateEmbedInsertion(currentDoc, cursorOffset, embedSyntax);
+              editor.replaceRange(ins.insertionText, editor.offsetToPos(ins.replaceStart), editor.offsetToPos(ins.replaceEnd));
+              editor.setCursor(editor.offsetToPos(ins.newCursorOffset));
+              new Notice('Inserted synchronized callout.');
+            }
+          } catch (e) {
+            new Notice(e instanceof Error ? e.message : String(e), 8500);
           }
-        } catch (e) {
-          new Notice(e instanceof Error ? e.message : String(e), 8500);
-        }
-      }).open();
+        },
+        mode === 'link' ? 'Link selection to a callout…' : 'Embed a synchronized callout…',
+        activePath
+      ).open();
     } catch (e) {
       new Notice(e instanceof Error ? e.message : String(e));
     }
@@ -1926,6 +1971,148 @@ module.exports = class CalloutLinksPlugin extends Plugin {
       return { file: indexed.file, id: blockId };
     }
     return named instanceof TFile ? { file: named, id: blockId } : null;
+  }
+
+  findCalloutReferences(sourceFilePath, blockId) {
+    if (!sourceFilePath || !blockId) return [];
+    const targetNeedle = `#^${blockId.toLowerCase()}`;
+    const resolvedLinks = this.app.metadataCache?.resolvedLinks || {};
+    const results = [];
+
+    for (const [fromPath, targets] of Object.entries(resolvedLinks)) {
+      if (!targets || !targets[sourceFilePath]) continue;
+      const fromFile = this.app.vault.getAbstractFileByPath(fromPath);
+      if (!(fromFile instanceof TFile)) continue;
+      const cache = this.app.metadataCache.getFileCache(fromFile);
+      if (!cache) continue;
+      const allRefs = [...(cache.links || []), ...(cache.embeds || [])];
+      let matchCount = 0;
+      let firstLine = 0;
+      for (const ref of allRefs) {
+        const linkStr = String(ref.link || '').toLowerCase();
+        if (linkStr.endsWith(targetNeedle)) {
+          if (matchCount === 0 && ref.position?.start?.line !== undefined) {
+            firstLine = ref.position.start.line;
+          }
+          matchCount++;
+        }
+      }
+      if (matchCount > 0) {
+        results.push({ file: fromFile, path: fromPath, basename: fromFile.basename, count: matchCount, line: firstLine });
+      }
+    }
+
+    return results.sort((a, b) => a.basename.localeCompare(b.basename));
+  }
+
+  hideCalloutRefPopover() {
+    if (this._refHideTimer) {
+      clearTimeout(this._refHideTimer);
+      this._refHideTimer = null;
+    }
+    if (this._refPopover) {
+      this._refPopover.remove();
+      this._refPopover = null;
+    }
+    this._refPopoverCallout = null;
+  }
+
+  scheduleHideCalloutRefPopover() {
+    if (this._refHideTimer) clearTimeout(this._refHideTimer);
+    this._refHideTimer = setTimeout(() => {
+      this.hideCalloutRefPopover();
+    }, 180);
+  }
+
+  handleCalloutReferenceHover(event) {
+    if (!this.settings?.showCalloutReferences) {
+      this.hideCalloutRefPopover();
+      return;
+    }
+    const target = event.target;
+    if (!(target instanceof HTMLElement)) return;
+    if (target.closest('.cl-ref-popover')) {
+      if (this._refHideTimer) { clearTimeout(this._refHideTimer); this._refHideTimer = null; }
+      return;
+    }
+    const callout = target.closest('.callout[data-callout]');
+    if (!callout || callout.closest('.internal-embed, .modal, .prompt')) {
+      if (this._refPopover) this.scheduleHideCalloutRefPopover();
+      return;
+    }
+    if (callout === this._refPopoverCallout && this._refPopover?.isConnected) {
+      if (this._refHideTimer) { clearTimeout(this._refHideTimer); this._refHideTimer = null; }
+      return;
+    }
+
+    const leafView = this.app.workspace
+      .getLeavesOfType('markdown')
+      .map(l => l.view)
+      .find(v => v instanceof MarkdownView && v.containerEl.contains(callout));
+    const file = leafView?.file;
+    if (!file) return;
+
+    const envs = this.environments?.get(file.path) || [];
+    if (!envs.length) return;
+
+    const type = (callout.getAttribute('data-callout') || '').toLowerCase();
+    const titleEl = callout.querySelector(':scope > .callout-title > .callout-title-inner');
+    const titleText = (titleEl?.textContent || '').trim().toLowerCase();
+
+    const matched = envs.find(e => e.id && e.type === type && e.title.trim().toLowerCase() === titleText)
+      || (envs.filter(e => e.id && e.type === type).length === 1 ? envs.find(e => e.id && e.type === type) : null);
+    if (!matched?.id) {
+      if (this._refPopover) this.scheduleHideCalloutRefPopover();
+      return;
+    }
+
+    const refs = this.findCalloutReferences(file.path, matched.id);
+    if (!refs.length) {
+      if (this._refPopover) this.scheduleHideCalloutRefPopover();
+      return;
+    }
+
+    this.hideCalloutRefPopover();
+    this._refPopoverCallout = callout;
+
+    const popover = document.body.createDiv({ cls: 'cl-ref-popover' });
+    const header = popover.createDiv({ cls: 'cl-ref-popover-header' });
+    header.setText(refs.length === 1 ? 'Referenced in 1 note' : `Referenced in ${refs.length} notes`);
+
+    const list = popover.createDiv({ cls: 'cl-ref-popover-list' });
+    for (const ref of refs) {
+      const btn = list.createEl('button', {
+        cls: 'cl-ref-popover-item',
+        attr: { type: 'button' },
+      });
+      btn.createSpan({ text: ref.basename, cls: 'cl-ref-popover-name' });
+      if (ref.count > 1) {
+        btn.createSpan({ text: `×${ref.count}`, cls: 'cl-ref-popover-count' });
+      }
+      btn.addEventListener('click', e => {
+        e.preventDefault();
+        e.stopPropagation();
+        const newLeaf = Keymap?.isModEvent
+          ? Keymap.isModEvent(e)
+          : Boolean(e.metaKey || e.ctrlKey);
+        const targetLeaf = this.app.workspace.getLeaf(newLeaf);
+        void targetLeaf.openFile(ref.file, { active: true, eState: { line: ref.line } });
+        this.hideCalloutRefPopover();
+      });
+    }
+
+    const rect = callout.getBoundingClientRect();
+    const left = Math.min(window.innerWidth - 250, Math.max(12, rect.right - 230));
+    const top = Math.max(12, rect.top - 6);
+    popover.style.left = `${left}px`;
+    popover.style.top = `${top}px`;
+
+    popover.addEventListener('mouseenter', () => {
+      if (this._refHideTimer) { clearTimeout(this._refHideTimer); this._refHideTimer = null; }
+    });
+    popover.addEventListener('mouseleave', () => this.scheduleHideCalloutRefPopover());
+
+    this._refPopover = popover;
   }
 
   handleCalloutLinkClick(event) {

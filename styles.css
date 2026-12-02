@@ -106,6 +106,73 @@
   animation: cl-callout-flash-anim 1.15s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
+/* Floating Callout References Hover Popover */
+.cl-ref-popover {
+  position: fixed;
+  z-index: var(--layer-popover, 30);
+  width: 230px;
+  max-height: 220px;
+  overflow-y: auto;
+  padding: 6px;
+  background: var(--background-secondary);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-m, 6px);
+  box-shadow: var(--shadow-s, 0 4px 14px rgba(0, 0, 0, 0.16));
+  font-family: var(--font-interface);
+  font-size: var(--font-ui-smaller, 12px);
+}
+
+.cl-ref-popover-header {
+  padding: 2px 6px 5px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-muted);
+  border-bottom: 1px solid var(--background-modifier-border);
+  margin-bottom: 4px;
+}
+
+.cl-ref-popover-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.cl-ref-popover-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  width: 100%;
+  padding: 5px 6px;
+  border: 0;
+  border-radius: var(--radius-s, 4px);
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-normal);
+  text-align: left;
+  font-size: var(--font-ui-smaller, 12px);
+  cursor: pointer;
+}
+
+.cl-ref-popover-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cl-ref-popover-count {
+  flex-shrink: 0;
+  font-size: 11px;
+  color: var(--text-faint);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .cl-ref-popover-item:hover {
+    background: var(--background-modifier-hover);
+    color: var(--text-accent);
+  }
+}
+
 /* Edit Modal */
 .cl-edit-modal {
   max-width: 680px;
