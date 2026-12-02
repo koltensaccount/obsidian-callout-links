@@ -65,12 +65,11 @@ Assign shortcuts in **Settings -> Hotkeys** (for example `âŒ¥ L` for insert, `âŒ
 
 ## Installation
 
-### From Obsidian Community Plugins
-1. Open **Settings -> Community plugins -> Browse**.
-2. Search for **Callout Links**, click **Install**, then **Enable**.
+> [!NOTE]
+> **Not yet in the Obsidian Community Plugins library.** Callout Links is currently pending official Community Plugin review, so it will not appear in Obsidian's built-in Browse tab yet. In the meantime, install it via **BRAT** (recommended) or manually from GitHub Releases below.
 
-### Install early with BRAT
-While Community Plugin review is in progress, you can install and receive automatic updates with [BRAT](https://obsidian.md/plugins?id=obsidian42-brat):
+### Install with BRAT (Recommended for now)
+Install and receive automatic updates with [BRAT](https://obsidian.md/plugins?id=obsidian42-brat):
 1. Install and enable **BRAT** from Community plugins.
 2. Run **BRAT: Add a beta plugin for testing** and paste:
    `https://github.com/koltensaccount/obsidian-callout-links`
@@ -80,6 +79,9 @@ While Community Plugin review is in progress, you can install and receive automa
 1. Download `main.js`, `manifest.json`, and `styles.css` from the latest GitHub Release.
 2. Copy them into `<your-vault>/.obsidian/plugins/callout-links/`.
 3. Reload Obsidian and enable **Callout Links** in **Settings -> Community plugins**.
+
+### From Obsidian Community Plugins (Coming soon)
+Once the Community Plugin review is approved, you will be able to install directly from **Settings -> Community plugins -> Browse** by searching for **Callout Links**.
 
 ---
 

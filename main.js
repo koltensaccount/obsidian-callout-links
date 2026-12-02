@@ -694,7 +694,8 @@ class EnvironmentPicker extends SuggestModal {
       return [...currentNote, ...otherNotes].slice(0, 100);
     }
     const results = this.items.filter(item => {
-      const haystack = `${item.title} ${item.type} ${item.filePath} ${item.id || ''} ${item.body || ''}`.toLowerCase();
+      const idToken = item.id ? `${item.id} ^${item.id}` : '';
+      const haystack = `${item.title} ${item.type} ${item.filePath} ${idToken} ${item.body || ''}`.toLowerCase();
       return pieces.every(p => haystack.includes(p));
     });
 
