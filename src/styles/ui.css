@@ -698,6 +698,7 @@
 .cl-action-icon svg {
   width: 15px;
   height: 15px;
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.42));
 }
 
 /* 1. Feedback & ideas — dreamy blurred all-blue tapestry tones */
@@ -720,15 +721,33 @@
     linear-gradient(135deg, #a62b17 0%, #dc6a18 52%, #b5241c 100%);
 }
 
-/* 3. Sponsor — dreamy blurred full-rainbow tapestry */
+/* 3. Sponsor — vibrant blurred full-rainbow signature tapestry */
+.cl-action-sponsor {
+  padding-left: 17px;
+  padding-right: 17px;
+}
+
 .cl-action-sponsor::before {
+  inset: -10px;
+  filter: blur(7px) saturate(1.48);
   background:
-    radial-gradient(circle at 14% 28%, #58b4c4 0%, transparent 48%),
-    radial-gradient(circle at 46% 18%, #f2c438 0%, transparent 48%),
-    radial-gradient(circle at 84% 26%, #e64628 0%, transparent 50%),
-    radial-gradient(circle at 72% 86%, #c82228 0%, transparent 52%),
-    radial-gradient(circle at 28% 84%, #ea821e 0%, transparent 50%),
-    linear-gradient(125deg, #2b6d85 0%, #d98820 50%, #b82322 100%);
+    radial-gradient(circle at 12% 25%, #2ec4d6 0%, transparent 44%),
+    radial-gradient(circle at 38% 14%, #ffe03b 0%, transparent 40%),
+    radial-gradient(circle at 66% 18%, #ff7a18 0%, transparent 44%),
+    radial-gradient(circle at 92% 35%, #e62229 0%, transparent 46%),
+    radial-gradient(circle at 78% 88%, #b8142c 0%, transparent 46%),
+    radial-gradient(circle at 44% 90%, #a8d832 0%, transparent 44%),
+    radial-gradient(circle at 14% 84%, #1f7fa3 0%, transparent 46%),
+    linear-gradient(118deg, #1d7ca1 0%, #f5b81d 38%, #f05a1a 68%, #c91822 100%);
+}
+
+.cl-action-sponsor::after {
+  background: linear-gradient(180deg, rgba(0, 0, 0, 0.14) 0%, rgba(0, 0, 0, 0.30) 100%);
+}
+
+.cl-action-sponsor .cl-action-icon svg {
+  fill: rgba(255, 255, 255, 0.92);
+  stroke: #ffffff;
 }
 
 .cl-action-btn:focus-visible {
@@ -781,6 +800,11 @@
   .cl-action-btn:hover::before {
     transform: scale(1.12);
     filter: blur(10px) saturate(1.38) brightness(1.07);
+  }
+
+  .cl-action-sponsor:hover::before {
+    transform: scale(1.12);
+    filter: blur(6px) saturate(1.58) brightness(1.06);
   }
 }
 
