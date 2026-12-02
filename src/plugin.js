@@ -414,25 +414,143 @@ class CalloutLinksSettingTab extends PluginSettingTab {
   display() {
     const { containerEl } = this;
     containerEl.empty();
+    containerEl.addClass('cl-settings');
 
-    new Setting(containerEl)
+    // 1. Callout types to index (full-width tag picker + vault-detected chips)
+    const typesSetting = new Setting(containerEl)
       .setName('Callout types to index')
       .setDesc(
-        'Leave blank to index all callouts in your vault. If you use callouts heavily for general notes, list specific types (comma-separated, e.g. definition, theorem, lemma, corollary, quote, rule) to keep search fast and focused.'
-      )
-      .addTextArea(text => {
-        text
-          .setPlaceholder('All callouts (recommended: definition, theorem, lemma, ...)')
-          .setValue(this.plugin.settings.calloutTypes)
-          .onChange(async value => {
-            this.plugin.settings.calloutTypes = value;
-            await this.plugin.saveSettings();
-            this.plugin.scheduleReindex();
+        'Leave empty to index every callout in your vault, or pick specific types to keep search and linking focused.'
+      );
+    typesSetting.settingEl.addClass('cl-setting-stacked');
+
+    const controlWrap = typesSetting.controlEl.createDiv({ cls: 'cl-types-control' });
+
+    const parseTypes = raw => {
+      const set = core.parseAllowedTypes(raw);
+      return set ? [...set] : [];
+    };
+
+    const saveTypes = async list => {
+      const clean = [...new Set(list.map(t => t.trim().toLowerCase()).filter(Boolean))];
+      this.plugin.settings.calloutTypes = clean.join(', ');
+      await this.plugin.saveSettings();
+      this.plugin.scheduleReindex();
+      renderTypesUI();
+    };
+
+    const renderTypesUI = () => {
+      controlWrap.empty();
+      const selected = parseTypes(this.plugin.settings.calloutTypes);
+      const selectedSet = new Set(selected);
+
+      const inputRow = controlWrap.createDiv({ cls: 'cl-types-input-wrap' });
+
+      if (selected.length === 0) {
+        inputRow.createSpan({
+          cls: 'cl-types-all-badge',
+          text: 'All callouts',
+        });
+      } else {
+        for (const type of selected) {
+          const chip = inputRow.createSpan({ cls: 'cl-type-chip is-selected' });
+          chip.createSpan({ text: type });
+          const removeBtn = chip.createEl('button', {
+            cls: 'cl-type-chip-remove',
+            text: '×',
+            attr: { type: 'button', 'aria-label': `Remove ${type}` },
           });
-        text.inputEl.rows = 3;
-        text.inputEl.addClass('cl-settings-textarea');
+          removeBtn.addEventListener('click', () => {
+            void saveTypes(selected.filter(t => t !== type));
+          });
+        }
+      }
+
+      const input = inputRow.createEl('input', {
+        cls: 'cl-types-text-input',
+        attr: {
+          type: 'text',
+          placeholder: selected.length
+            ? 'Add another type…'
+            : 'Type a callout name (e.g. definition) and press Enter…',
+          'aria-label': 'Add callout type to index',
+        },
       });
 
+      const commitInput = () => {
+        const raw = input.value.trim();
+        if (!raw) return;
+        const additions = raw
+          .split(/[\s,]+/)
+          .map(s => s.replace(/^\[!|\]$/g, '').trim().toLowerCase())
+          .filter(Boolean);
+        if (additions.length) {
+          input.value = '';
+          void saveTypes([...selected, ...additions]);
+        }
+      };
+
+      input.addEventListener('keydown', e => {
+        if (e.key === 'Enter' || e.key === ',') {
+          e.preventDefault();
+          commitInput();
+        } else if (e.key === 'Backspace' && !input.value && selected.length) {
+          e.preventDefault();
+          void saveTypes(selected.slice(0, -1));
+        }
+      });
+      input.addEventListener('blur', () => {
+        if (input.value.trim()) commitInput();
+      });
+
+      inputRow.addEventListener('click', e => {
+        if (e.target === inputRow) input.focus();
+      });
+
+      if (selected.length > 0) {
+        const clearBtn = inputRow.createEl('button', {
+          cls: 'cl-types-clear-btn',
+          text: 'Reset to all',
+          attr: { type: 'button' },
+        });
+        clearBtn.addEventListener('click', () => {
+          void saveTypes([]);
+        });
+      }
+
+      // Vault-detected callout types for one-click toggling
+      const discovered = [...(this.plugin.discoveredTypes || [])].sort((a, b) => a.localeCompare(b));
+      if (discovered.length > 0) {
+        const suggestionsWrap = controlWrap.createDiv({ cls: 'cl-types-suggestions' });
+        suggestionsWrap.createSpan({
+          cls: 'cl-types-suggestions-label',
+          text: 'In your vault:',
+        });
+        const listEl = suggestionsWrap.createDiv({ cls: 'cl-types-suggestions-list' });
+        for (const type of discovered.slice(0, 18)) {
+          const isActive = selectedSet.has(type);
+          const pill = listEl.createEl('button', {
+            cls: `cl-type-suggestion${isActive ? ' is-active' : ''}`,
+            text: type,
+            attr: {
+              type: 'button',
+              'aria-pressed': isActive ? 'true' : 'false',
+            },
+          });
+          pill.addEventListener('click', () => {
+            if (isActive) {
+              void saveTypes(selected.filter(t => t !== type));
+            } else {
+              void saveTypes([...selected, type]);
+            }
+          });
+        }
+      }
+    };
+
+    renderTypesUI();
+
+    // 2. Behavior toggles
     new Setting(containerEl)
       .setName('Clickable titles on embedded callouts')
       .setDesc(
@@ -456,6 +574,50 @@ class CalloutLinksSettingTab extends PluginSettingTab {
           await this.plugin.saveSettings();
         })
       );
+
+    // 3. Feedback & Support footer (each button styled with a distinct swatch from the signature palette)
+    const footer = containerEl.createDiv({ cls: 'cl-settings-footer' });
+    footer.createDiv({ cls: 'cl-settings-footer-title', text: 'Feedback & support' });
+    footer.createDiv({
+      cls: 'cl-settings-footer-desc',
+      text: 'Have a workflow idea, ran into an issue, or want to support development?',
+    });
+
+    const actionsRow = footer.createDiv({ cls: 'cl-action-row' });
+    const actions = [
+      {
+        label: 'Feedback & ideas',
+        icon: 'message-square',
+        href: 'https://github.com/koltensaccount/obsidian-callout-links/discussions',
+        cls: 'cl-action-feedback',
+      },
+      {
+        label: 'Report a bug',
+        icon: 'bug',
+        href: 'https://github.com/koltensaccount/obsidian-callout-links/issues/new/choose',
+        cls: 'cl-action-bug',
+      },
+      {
+        label: 'Sponsor',
+        icon: 'heart',
+        href: 'https://github.com/sponsors/koltensaccount',
+        cls: 'cl-action-sponsor',
+      },
+    ];
+
+    for (const action of actions) {
+      const link = actionsRow.createEl('a', {
+        cls: `cl-action-btn ${action.cls}`,
+        attr: {
+          href: action.href,
+          target: '_blank',
+          rel: 'noopener noreferrer',
+        },
+      });
+      const iconSpan = link.createSpan({ cls: 'cl-action-icon' });
+      setIcon(iconSpan, action.icon);
+      link.createSpan({ cls: 'cl-action-label', text: action.label });
+    }
   }
 }
 
@@ -506,6 +668,7 @@ module.exports = class CalloutLinksPlugin extends Plugin {
     this.embedSources = new WeakMap();
     this.embedTitleDetachers = new WeakMap();
     this.environments = new Map(); // filePath -> Environment[]
+    this.discoveredTypes = new Set(); // all callout types seen across the vault
     this.indexReady = false;
     this.titleDetachers = new Set();
     this.embedCleanups = new Set();
@@ -882,11 +1045,21 @@ module.exports = class CalloutLinksPlugin extends Plugin {
     return null;
   }
 
+  recordDiscoveredTypes(text, targetSet = this.discoveredTypes) {
+    if (!text || !targetSet) return;
+    const re = /^\s*>\s*\[!([A-Za-z0-9_-]+)\]/gm;
+    let m;
+    while ((m = re.exec(text)) !== null) {
+      targetSet.add(m[1].toLowerCase());
+    }
+  }
+
   async buildInitialIndex() {
     const gen = ++this._indexGen;
     try {
       const files = this.app.vault.getMarkdownFiles();
       const nextMap = new Map();
+      const nextTypes = new Set();
       const allowed = this.getAllowedTypes();
       await Promise.all(
         files.map(async file => {
@@ -895,6 +1068,7 @@ module.exports = class CalloutLinksPlugin extends Plugin {
             const openEditor = this.activeEditorFor(file);
             const text = openEditor ? openEditor.getValue() : await this.app.vault.cachedRead(file);
             if (gen !== this._indexGen) return;
+            this.recordDiscoveredTypes(text, nextTypes);
             const items = core.scanEnvironments(text, path, allowed).map(entry => ({ ...entry, file }));
             nextMap.set(path, items);
           } catch (_) {}
@@ -902,6 +1076,7 @@ module.exports = class CalloutLinksPlugin extends Plugin {
       );
       if (gen !== this._indexGen) return;
       this.environments = nextMap;
+      this.discoveredTypes = nextTypes;
       this.indexReady = true;
       this.recoverVisibleEmbeds();
     } catch (e) {
@@ -925,6 +1100,7 @@ module.exports = class CalloutLinksPlugin extends Plugin {
       const openEditor = this.activeEditorFor(file);
       const text = openEditor ? openEditor.getValue() : await this.app.vault.cachedRead(file);
       if (file.path !== path || this.app.vault.getAbstractFileByPath(path) !== file) return [];
+      this.recordDiscoveredTypes(text);
       const items = core.scanEnvironments(text, path, this.getAllowedTypes()).map(entry => ({ ...entry, file }));
       this.environments.set(path, items);
       if (this.indexReady) this.recoverVisibleEmbeds();
