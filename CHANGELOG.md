@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.1.0
+
+- Search and select multiple vault folders to include or exclude. Folder rules apply to subfolders, and exclusions take precedence.
+- Callout type suggestions and their heading update when you change the folder scope.
+- Existing embeds can still resolve their sources outside the search index. Search now supports exact block IDs such as `^def-group`.
+- Indexing batches file reads, ignores superseded results, and shares source reads for repeated embeds.
+
 ## 1.0.0 — Initial Release
 - One-hotkey **Insert callout reference** command: links selected text (`[[Note#^id|text]]`) or inserts a seamless synchronized embed (`![[Note#^id]]`) when nothing is selected.
 - Automatic semantic block ID generation (e.g. `^def-group`, `^thm-lagrange`, `^quote-newton`).

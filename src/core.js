@@ -461,8 +461,145 @@ function replaceEnvironment(text, original, changed) {
   return text.slice(0, plan.start) + plan.replacement + text.slice(plan.end);
 }
 
+/**
+ * Normalizes a vault-relative folder or note path for consistent segment matching.
+ * Strips outer whitespace, backslashes, repeated/edge slashes, and `.` segments.
+ * @param {unknown} raw
+ * @returns {string}
+ */
+function normalizeFolderPath(raw) {
+  if (typeof raw !== 'string') return '';
+  const trimmed = raw.trim().replace(/\\+/g, '/');
+  if (!trimmed) return '';
+  return trimmed
+    .split('/')
+    .filter(seg => seg !== '' && seg !== '.')
+    .join('/');
+}
+
+/**
+ * Parses newline-delimited (or array/Set) folder restrictions into normalized unique paths.
+ * @param {string | string[] | Set<string> | null | undefined} raw
+ * @returns {string[]}
+ */
+function parseFolderList(raw) {
+  if (!raw) return [];
+  const entries = raw instanceof Set || Array.isArray(raw)
+    ? [...raw]
+    : String(raw).split(/[\r\n]+/);
+  const seen = new Set();
+  const result = [];
+  for (const entry of entries) {
+    const norm = normalizeFolderPath(typeof entry === 'string' ? entry : String(entry ?? ''));
+    if (norm && !seen.has(norm)) {
+      seen.add(norm);
+      result.push(norm);
+    }
+  }
+  return result;
+}
+
+/**
+ * Builds a pre-parsed folder filter object for fast per-file checks across large vaults.
+ * @param {{ includedFolders?: unknown, excludedFolders?: unknown }} [options]
+ * @returns {{ included: string[], excluded: string[] }}
+ */
+function createFolderFilter(options = {}) {
+  return {
+    included: parseFolderList(options?.includedFolders),
+    excluded: parseFolderList(options?.excludedFolders),
+  };
+}
+
+/**
+ * Checks whether a vault file path is inside a folder (exact or descendant), avoiding sibling prefix collisions.
+ * @param {string} filePath
+ * @param {string} folderPath
+ * @returns {boolean}
+ */
+function isPathInFolder(filePath, folderPath) {
+  const normFile = normalizeFolderPath(filePath);
+  const normFolder = normalizeFolderPath(folderPath);
+  if (!normFile || !normFolder) return false;
+  return normFile === normFolder || normFile.startsWith(`${normFolder}/`);
+}
+
+/**
+ * Checks whether a vault note path passes include/exclude folder restrictions.
+ * Excluded folders always take precedence over included folders.
+ * @param {string} filePath
+ * @param {{ included?: string[], excluded?: string[], includedFolders?: unknown, excludedFolders?: unknown }} [filterOrSettings]
+ * @returns {boolean}
+ */
+function isPathAllowed(filePath, filterOrSettings = {}) {
+  const normFile = normalizeFolderPath(filePath);
+  if (!normFile) return false;
+  const filter = Array.isArray(filterOrSettings?.included) && Array.isArray(filterOrSettings?.excluded)
+    ? filterOrSettings
+    : createFolderFilter(filterOrSettings);
+  if (filter.excluded.some(folder => isPathInFolder(normFile, folder))) {
+    return false;
+  }
+  if (filter.included.length === 0) {
+    return true;
+  }
+  return filter.included.some(folder => isPathInFolder(normFile, folder));
+}
+
+/**
+ * Filters and ranks vault folder paths for autocomplete suggestions, excluding already-selected entries.
+ * @param {string[]} allFolders
+ * @param {string} query
+ * @param {string[]} [selectedFolders]
+ * @param {number} [limit]
+ * @returns {string[]}
+ */
+function filterFolderSuggestions(allFolders, query = '', selectedFolders = [], limit = 25) {
+  const selected = new Set(parseFolderList(selectedFolders));
+  const unique = parseFolderList(allFolders).filter(folder => !selected.has(folder));
+  const normalizedQuery = normalizeFolderPath(query).toLowerCase();
+  const rawNeedle = String(query || '').trim().toLowerCase();
+  const tokens = rawNeedle.split(/\s+/).filter(Boolean);
+
+  if (!tokens.length) {
+    return unique.sort((a, b) => a.localeCompare(b)).slice(0, limit);
+  }
+
+  const scored = [];
+  for (const folder of unique) {
+    const lower = folder.toLowerCase();
+    const matchesTokens = tokens.every(tok => lower.includes(tok));
+    const matchesPath = normalizedQuery ? lower.includes(normalizedQuery) : false;
+    if (!matchesTokens && !matchesPath) continue;
+
+    const slash = lower.lastIndexOf('/');
+    const base = slash >= 0 ? lower.slice(slash + 1) : lower;
+    let rank = 4;
+    if (base === rawNeedle || lower === normalizedQuery) rank = 0;
+    else if (base.startsWith(rawNeedle)) rank = 1;
+    else if (normalizedQuery && lower.startsWith(normalizedQuery)) rank = 2;
+    else if (base.includes(rawNeedle)) rank = 3;
+
+    scored.push({ folder, rank });
+  }
+
+  scored.sort((a, b) => {
+    if (a.rank !== b.rank) return a.rank - b.rank;
+    if (a.folder.length !== b.folder.length) return a.folder.length - b.folder.length;
+    return a.folder.localeCompare(b.folder);
+  });
+
+  return scored.slice(0, limit).map(entry => entry.folder);
+}
+
 module.exports = {
   parseAllowedTypes,
+  normalizeFolderPath,
+  parseFolderList,
+  createFolderFilter,
+  isPathInFolder,
+  isPathAllowed,
+  filterFolderSuggestions,
   TYPES,
   HEADER,
   parseCalloutHeader,

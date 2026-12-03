@@ -327,3 +327,100 @@ test('new anchors avoid vault-wide collisions and edits keep one standalone ID',
   assert.equal(edited, '> [!definition] Ring\n> Updated.\n\n^def-ring\n');
   assert.equal(core.scanEnvironments(edited)[0].externalId, true);
 });
+
+test('normalizeFolderPath and parseFolderList clean paths and ignore blank entries', () => {
+  assert.equal(core.normalizeFolderPath('  /Templates/  '), 'Templates');
+  assert.equal(core.normalizeFolderPath('\\Daily Notes\\2026\\'), 'Daily Notes/2026');
+  assert.equal(core.normalizeFolderPath('Courses//Math///Algebra'), 'Courses/Math/Algebra');
+  assert.equal(core.normalizeFolderPath('./Archive/Old/'), 'Archive/Old');
+  assert.equal(core.normalizeFolderPath('.obsidian/snippets'), '.obsidian/snippets');
+  assert.equal(core.normalizeFolderPath('   /   '), '');
+  assert.equal(core.normalizeFolderPath('.'), '');
+  assert.equal(core.normalizeFolderPath(null), '');
+
+  const parsed = core.parseFolderList('\n  /Templates/ \n\n\\Daily Notes\\\n/\nNotes, Drafts/\nTemplates\n');
+  assert.deepEqual(parsed, ['Templates', 'Daily Notes', 'Notes, Drafts']);
+
+  assert.deepEqual(core.parseFolderList(['  /Courses/Math/ ', '', '  ']), ['Courses/Math']);
+  assert.deepEqual(core.parseFolderList(''), []);
+});
+
+test('isPathInFolder matches nested files and blocks sibling prefix collisions', () => {
+  assert.equal(core.isPathInFolder('Notes/foo.md', 'Notes'), true);
+  assert.equal(core.isPathInFolder('Notes/sub/bar.md', 'Notes'), true);
+  assert.equal(core.isPathInFolder('Notes-Archive/foo.md', 'Notes'), false);
+  assert.equal(core.isPathInFolder('Notes.md', 'Notes'), false);
+  assert.equal(core.isPathInFolder('Other/Notes/foo.md', 'Notes'), false);
+  assert.equal(core.isPathInFolder('Courses/Math/Lecture 1.md', 'Courses/Math'), true);
+  assert.equal(core.isPathInFolder('Courses/Math 2/Lecture 1.md', 'Courses/Math'), false);
+  assert.equal(core.isPathInFolder('Notes\\sub\\bar.md', '/Notes/'), true);
+  assert.equal(core.isPathInFolder('Root.md', ''), false);
+});
+
+test('isPathAllowed enforces empty defaults, include restriction, and exclude precedence', () => {
+  // Empty defaults allow entire vault
+  assert.equal(core.isPathAllowed('Root.md', { includedFolders: '', excludedFolders: '' }), true);
+  assert.equal(core.isPathAllowed('Notes/foo.md', { includedFolders: ' \n / \n ', excludedFolders: '' }), true);
+
+  // Include-only restricts to listed folders and their subfolders
+  const includeOnly = { includedFolders: 'Notes\nCourses/Math/', excludedFolders: '' };
+  assert.equal(core.isPathAllowed('Notes/foo.md', includeOnly), true);
+  assert.equal(core.isPathAllowed('Notes/sub/bar.md', includeOnly), true);
+  assert.equal(core.isPathAllowed('Courses/Math/Rings.md', includeOnly), true);
+  assert.equal(core.isPathAllowed('Notes-Archive/foo.md', includeOnly), false);
+  assert.equal(core.isPathAllowed('Courses/Physics/Optics.md', includeOnly), false);
+  assert.equal(core.isPathAllowed('Root.md', includeOnly), false);
+
+  // Exclude-only skips listed folders and subfolders
+  const excludeOnly = { includedFolders: '', excludedFolders: 'Templates\nArchive\nDaily Notes' };
+  assert.equal(core.isPathAllowed('Templates/Lecture.md', excludeOnly), false);
+  assert.equal(core.isPathAllowed('Templates/Math/Def.md', excludeOnly), false);
+  assert.equal(core.isPathAllowed('Templates-Custom/MyNote.md', excludeOnly), true);
+  assert.equal(core.isPathAllowed('Courses/Algebra.md', excludeOnly), true);
+
+  // Exclude always takes precedence over include (nested and identical folders)
+  const both = core.createFolderFilter({
+    includedFolders: 'Courses\nNotes',
+    excludedFolders: 'Courses/Archive\nNotes',
+  });
+  assert.equal(core.isPathAllowed('Courses/Algebra.md', both), true);
+  assert.equal(core.isPathAllowed('Courses/Archive/Old.md', both), false);
+  assert.equal(core.isPathAllowed('Courses/Archive-2/Current.md', both), true);
+  assert.equal(core.isPathAllowed('Notes/foo.md', both), false);
+});
+
+test('filterFolderSuggestions searches, ranks, deduplicates, and excludes already-selected folders', () => {
+  const vaultFolders = [
+    'School/Fall 2026/Semiconductor Devices',
+    'School/Fall 2026/Solid State',
+    'Templates',
+    'Archive/Old',
+    'Daily Notes',
+    'Templates/',
+  ];
+
+  // Empty query returns sorted unique folders excluding already selected ones
+  assert.deepEqual(
+    core.filterFolderSuggestions(vaultFolders, '', ['Templates']),
+    [
+      'Archive/Old',
+      'Daily Notes',
+      'School/Fall 2026/Semiconductor Devices',
+      'School/Fall 2026/Solid State',
+    ]
+  );
+
+  // Basename prefix match ranks cleanly and supports multi-token queries
+  assert.deepEqual(
+    core.filterFolderSuggestions(vaultFolders, 'semi', []),
+    ['School/Fall 2026/Semiconductor Devices']
+  );
+  assert.deepEqual(
+    core.filterFolderSuggestions(vaultFolders, 'fall semi', []),
+    ['School/Fall 2026/Semiconductor Devices']
+  );
+  assert.deepEqual(
+    core.filterFolderSuggestions(vaultFolders, 'daily', ['Daily Notes']),
+    []
+  );
+});

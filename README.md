@@ -6,7 +6,7 @@ Stop agonizing over whether a definition, theorem, quote, or rule deserves its o
 
 - **No more "should this be its own note?"** Keep writing natural topic, lecture, and textbook notes. Any callout you create immediately behaves like a reusable, linkable building block across your whole vault, and callouts can freely link to other callouts.
 - **Build master notes without retyping.** After taking notes across lectures, textbooks, and readings, assemble a single master guide or exam sheet by embedding your canonical callouts (`![[Note#^id]]`). Edit an embedded callout once and every note stays in sync.
-- **Choose which callouts count.** Index every callout in your vault, or restrict search and linking to specific types (like `definition, theorem, lemma, quote, rule`) so casual note callouts stay out of your way.
+- **Choose which callouts count.** Restrict search and linking to specific callout types or folders. Exclude templates and archives to keep them out of the results.
 - **Plain Markdown, zero lock-in.** Every link (`[[Note#^id|word]]`) and embed (`![[Note#^id]]`) is standard Obsidian syntax stored offline in your vault. If you ever turn Callout Links off, everything keeps working.
 
 ---
@@ -45,7 +45,9 @@ Trigger **Search callouts** (e.g. `⌘ L`) from any note to find any indexed cal
 
 Open **Settings -> Callout Links**:
 
-- **Callout types to index:** Leave blank to index all callouts in your vault, or list specific callout types (comma-separated, e.g. `definition, theorem, lemma, corollary, quote, rule`) to restrict which callouts appear in search, linking, and synchronized embed editing. Recommended if you already use callouts heavily for general notes.
+- **Callout types to index:** Leave empty to index every type in the current folder scope, or select specific types. The suggested types update when the folder scope changes.
+- **Included folders:** Search for and select any number of vault folders. Each selection includes its subfolders. Leave empty to include the entire vault.
+- **Excluded folders:** Search for folders and subfolders to skip. Exclusions take precedence over inclusions.
 - **Clickable titles on embedded callouts:** Turn source-note navigation on or off when clicking an embedded callout's title.
 - **Show where callouts are referenced:** When hovering a callout that is linked or embedded in other notes, show a subtle floating list of every note that references it so you can jump straight there.
 
@@ -66,9 +68,9 @@ Assign shortcuts in **Settings -> Hotkeys** (for example `⌥ L` for insert, `�
 ## Installation
 
 > [!NOTE]
-> **Not yet in the Obsidian Community Plugins library.** Callout Links is currently pending official Community Plugin review, so it will not appear in Obsidian's built-in Browse tab yet. In the meantime, install it via **BRAT** (recommended) or manually from GitHub Releases below.
+> Callout Links is available through BRAT and GitHub Releases.
 
-### Install with BRAT (Recommended for now)
+### Install with BRAT
 Install and receive automatic updates with [BRAT](https://obsidian.md/plugins?id=obsidian42-brat):
 1. Install and enable **BRAT** from Community plugins.
 2. Run **BRAT: Add a beta plugin for testing** and paste:
@@ -80,8 +82,9 @@ Install and receive automatic updates with [BRAT](https://obsidian.md/plugins?id
 2. Copy them into `<your-vault>/.obsidian/plugins/callout-links/`.
 3. Reload Obsidian and enable **Callout Links** in **Settings -> Community plugins**.
 
-### From Obsidian Community Plugins (Coming soon)
-Once the Community Plugin review is approved, you will be able to install directly from **Settings -> Community plugins -> Browse** by searching for **Callout Links**.
+### Vault access
+
+Callout Links lists Markdown files to find the notes within your folder settings, then reads those notes to build its index within Obsidian. Opening or editing an existing embed can read its source note directly. Creating a reference may add a block ID, and editing a synchronized callout updates the original Markdown file. The plugin has no analytics or remote indexing service.
 
 ---
 

@@ -465,8 +465,145 @@ function replaceEnvironment(text, original, changed) {
   return text.slice(0, plan.start) + plan.replacement + text.slice(plan.end);
 }
 
+/**
+ * Normalizes a vault-relative folder or note path for consistent segment matching.
+ * Strips outer whitespace, backslashes, repeated/edge slashes, and `.` segments.
+ * @param {unknown} raw
+ * @returns {string}
+ */
+function normalizeFolderPath(raw) {
+  if (typeof raw !== 'string') return '';
+  const trimmed = raw.trim().replace(/\\+/g, '/');
+  if (!trimmed) return '';
+  return trimmed
+    .split('/')
+    .filter(seg => seg !== '' && seg !== '.')
+    .join('/');
+}
+
+/**
+ * Parses newline-delimited (or array/Set) folder restrictions into normalized unique paths.
+ * @param {string | string[] | Set<string> | null | undefined} raw
+ * @returns {string[]}
+ */
+function parseFolderList(raw) {
+  if (!raw) return [];
+  const entries = raw instanceof Set || Array.isArray(raw)
+    ? [...raw]
+    : String(raw).split(/[\r\n]+/);
+  const seen = new Set();
+  const result = [];
+  for (const entry of entries) {
+    const norm = normalizeFolderPath(typeof entry === 'string' ? entry : String(entry ?? ''));
+    if (norm && !seen.has(norm)) {
+      seen.add(norm);
+      result.push(norm);
+    }
+  }
+  return result;
+}
+
+/**
+ * Builds a pre-parsed folder filter object for fast per-file checks across large vaults.
+ * @param {{ includedFolders?: unknown, excludedFolders?: unknown }} [options]
+ * @returns {{ included: string[], excluded: string[] }}
+ */
+function createFolderFilter(options = {}) {
+  return {
+    included: parseFolderList(options?.includedFolders),
+    excluded: parseFolderList(options?.excludedFolders),
+  };
+}
+
+/**
+ * Checks whether a vault file path is inside a folder (exact or descendant), avoiding sibling prefix collisions.
+ * @param {string} filePath
+ * @param {string} folderPath
+ * @returns {boolean}
+ */
+function isPathInFolder(filePath, folderPath) {
+  const normFile = normalizeFolderPath(filePath);
+  const normFolder = normalizeFolderPath(folderPath);
+  if (!normFile || !normFolder) return false;
+  return normFile === normFolder || normFile.startsWith(`${normFolder}/`);
+}
+
+/**
+ * Checks whether a vault note path passes include/exclude folder restrictions.
+ * Excluded folders always take precedence over included folders.
+ * @param {string} filePath
+ * @param {{ included?: string[], excluded?: string[], includedFolders?: unknown, excludedFolders?: unknown }} [filterOrSettings]
+ * @returns {boolean}
+ */
+function isPathAllowed(filePath, filterOrSettings = {}) {
+  const normFile = normalizeFolderPath(filePath);
+  if (!normFile) return false;
+  const filter = Array.isArray(filterOrSettings?.included) && Array.isArray(filterOrSettings?.excluded)
+    ? filterOrSettings
+    : createFolderFilter(filterOrSettings);
+  if (filter.excluded.some(folder => isPathInFolder(normFile, folder))) {
+    return false;
+  }
+  if (filter.included.length === 0) {
+    return true;
+  }
+  return filter.included.some(folder => isPathInFolder(normFile, folder));
+}
+
+/**
+ * Filters and ranks vault folder paths for autocomplete suggestions, excluding already-selected entries.
+ * @param {string[]} allFolders
+ * @param {string} query
+ * @param {string[]} [selectedFolders]
+ * @param {number} [limit]
+ * @returns {string[]}
+ */
+function filterFolderSuggestions(allFolders, query = '', selectedFolders = [], limit = 25) {
+  const selected = new Set(parseFolderList(selectedFolders));
+  const unique = parseFolderList(allFolders).filter(folder => !selected.has(folder));
+  const normalizedQuery = normalizeFolderPath(query).toLowerCase();
+  const rawNeedle = String(query || '').trim().toLowerCase();
+  const tokens = rawNeedle.split(/\s+/).filter(Boolean);
+
+  if (!tokens.length) {
+    return unique.sort((a, b) => a.localeCompare(b)).slice(0, limit);
+  }
+
+  const scored = [];
+  for (const folder of unique) {
+    const lower = folder.toLowerCase();
+    const matchesTokens = tokens.every(tok => lower.includes(tok));
+    const matchesPath = normalizedQuery ? lower.includes(normalizedQuery) : false;
+    if (!matchesTokens && !matchesPath) continue;
+
+    const slash = lower.lastIndexOf('/');
+    const base = slash >= 0 ? lower.slice(slash + 1) : lower;
+    let rank = 4;
+    if (base === rawNeedle || lower === normalizedQuery) rank = 0;
+    else if (base.startsWith(rawNeedle)) rank = 1;
+    else if (normalizedQuery && lower.startsWith(normalizedQuery)) rank = 2;
+    else if (base.includes(rawNeedle)) rank = 3;
+
+    scored.push({ folder, rank });
+  }
+
+  scored.sort((a, b) => {
+    if (a.rank !== b.rank) return a.rank - b.rank;
+    if (a.folder.length !== b.folder.length) return a.folder.length - b.folder.length;
+    return a.folder.localeCompare(b.folder);
+  });
+
+  return scored.slice(0, limit).map(entry => entry.folder);
+}
+
 module.exports = {
   parseAllowedTypes,
+  normalizeFolderPath,
+  parseFolderList,
+  createFolderFilter,
+  isPathInFolder,
+  isPathAllowed,
+  filterFolderSuggestions,
   TYPES,
   HEADER,
   parseCalloutHeader,
@@ -664,6 +801,8 @@ const {
   Component,
   Setting,
   TFile,
+  TFolder,
+  AbstractInputSuggest,
   setIcon,
   PluginSettingTab,
   Platform,
@@ -1061,50 +1200,200 @@ class EditCalloutModal extends Modal {
 
 const DEFAULT_SETTINGS = {
   calloutTypes: '',
+  includedFolders: '',
+  excludedFolders: '',
   enableTitleLinks: true,
   showCalloutReferences: true,
 };
+
+const FolderSuggestBase = typeof AbstractInputSuggest === 'function' ? AbstractInputSuggest : class {};
+
+class FolderInputSuggest extends FolderSuggestBase {
+  constructor(app, inputEl, { getFolders, getSelected, onPick }) {
+    super(app, inputEl);
+    this._inputEl = inputEl;
+    this._getFolders = getFolders;
+    this._getSelected = getSelected;
+    this._onPick = onPick;
+    this.limit = 25;
+    if (typeof this.onSelect === 'function') {
+      this.onSelect(folder => {
+        if (typeof this.setValue === 'function') this.setValue('');
+        else this._inputEl.value = '';
+        if (typeof this.close === 'function') this.close();
+        this._onPick(folder);
+      });
+    }
+  }
+
+  getSuggestions(query) {
+    return core.filterFolderSuggestions(
+      this._getFolders(),
+      query,
+      this._getSelected(),
+      this.limit
+    );
+  }
+
+  renderSuggestion(folder, el) {
+    el.empty();
+    el.addClass('cl-folder-suggestion');
+    const slash = folder.lastIndexOf('/');
+    const name = slash >= 0 ? folder.slice(slash + 1) : folder;
+    const parent = slash >= 0 ? folder.slice(0, slash) : '';
+    el.createDiv({ text: name, cls: 'cl-folder-suggestion-name' });
+    if (parent) {
+      el.createDiv({ text: parent, cls: 'cl-folder-suggestion-parent' });
+    }
+  }
+}
 
 class CalloutLinksSettingTab extends PluginSettingTab {
   constructor(app, plugin) {
     super(app, plugin);
     this.plugin = plugin;
+    this._isOpen = false;
+    this._activeSuggests = new Set();
+    this._refreshTypesSection = null;
+  }
+
+  closeSuggests() {
+    for (const suggest of this._activeSuggests) {
+      suggest?.close?.();
+    }
+    this._activeSuggests.clear();
+  }
+
+  refreshDiscoveredTypes() {
+    if (!this._isOpen || typeof this._refreshTypesSection !== 'function') return;
+    this._refreshTypesSection();
+  }
+
+  hide() {
+    this._isOpen = false;
+    this._refreshTypesSection = null;
+    this.closeSuggests();
+  }
+
+  getVaultFolders() {
+    if (typeof this.app.vault.getAllFolders === 'function') {
+      return this.app.vault
+        .getAllFolders(false)
+        .map(folder => core.normalizeFolderPath(folder.path))
+        .filter(Boolean);
+    }
+    const loaded = this.app.vault.getAllLoadedFiles?.() || [];
+    return loaded
+      .filter(item => item instanceof TFolder && item.path && item.path !== '/')
+      .map(folder => core.normalizeFolderPath(folder.path))
+      .filter(Boolean);
+  }
+
+  hasActiveFolderFilters() {
+    const filter = this.plugin.getFolderFilter();
+    return filter.included.length > 0 || filter.excluded.length > 0;
   }
 
   display() {
+    this.closeSuggests();
+    this._isOpen = true;
     const { containerEl } = this;
     containerEl.empty();
     containerEl.addClass('cl-settings');
 
-    // 1. Callout types to index (full-width tag picker + vault-detected chips)
-    const typesSetting = new Setting(containerEl)
-      .setName('Callout types to index')
-      .setDesc(
-        'Leave empty to index every callout in your vault, or pick specific types to keep search and linking focused.'
-      );
+    new Setting(containerEl).setName('Indexing').setHeading();
+
+    // 1. Callout types to index (full-width tag picker + live-updating vault/folder chips)
+    const typesSetting = new Setting(containerEl).setName('Callout types to index');
     typesSetting.settingEl.addClass('cl-setting-stacked');
 
+    const updateTypesDescription = () => {
+      typesSetting.setDesc(
+        this.hasActiveFolderFilters()
+          ? 'Leave empty to index every callout in your indexed folders, or pick specific types to keep search and linking focused.'
+          : 'Leave empty to index every callout in your vault, or pick specific types to keep search and linking focused.'
+      );
+    };
+    updateTypesDescription();
+
     const controlWrap = typesSetting.controlEl.createDiv({ cls: 'cl-types-control' });
+    const typesInputMount = controlWrap.createDiv({ cls: 'cl-types-input-mount' });
+    const typesStatus = controlWrap.createDiv({
+      cls: 'cl-types-suggestions-empty',
+      attr: { role: 'status' },
+    });
+    const typesSuggestionsMount = controlWrap.createDiv({ cls: 'cl-types-suggestions-mount' });
 
     const parseTypes = raw => {
       const set = core.parseAllowedTypes(raw);
       return set ? [...set] : [];
     };
 
-    const saveTypes = async (list, { refocus = false } = {}) => {
+    const persistIndexSettings = () => {
+      void this.plugin.saveSettings().catch(error => {
+        console.error('Callout Links: could not save indexing settings', error);
+        new Notice('Callout Links could not save your indexing settings.');
+      });
+    };
+
+    const saveTypes = (list, { refocus = false } = {}) => {
       const clean = [...new Set(list.map(t => t.trim().toLowerCase()).filter(Boolean))];
       this.plugin.settings.calloutTypes = clean.join(', ');
-      await this.plugin.saveSettings();
       this.plugin.scheduleReindex();
       renderTypesUI({ refocus });
+      persistIndexSettings();
+    };
+
+    const renderDiscoveredTypes = () => {
+      updateTypesDescription();
+      typesSuggestionsMount.empty();
+      if (!this.plugin.indexReady) {
+        typesStatus.setText('Updating callout types…');
+        return;
+      }
+      const selected = parseTypes(this.plugin.settings.calloutTypes);
+      const selectedSet = new Set(selected);
+      const hasFolderFilter = this.hasActiveFolderFilters();
+      const discovered = [...(this.plugin.discoveredTypes || [])].sort((a, b) => a.localeCompare(b));
+
+      if (discovered.length === 0) {
+        typesStatus.setText(hasFolderFilter ? 'No callouts found in indexed folders.' : '');
+        return;
+      }
+
+      typesStatus.setText('');
+      const suggestionsWrap = typesSuggestionsMount.createDiv({ cls: 'cl-types-suggestions' });
+      suggestionsWrap.createSpan({
+        cls: 'cl-types-suggestions-label',
+        text: hasFolderFilter ? 'In indexed folders:' : 'In your vault:',
+      });
+      const listEl = suggestionsWrap.createDiv({ cls: 'cl-types-suggestions-list' });
+      for (const type of discovered.slice(0, 18)) {
+        const isActive = selectedSet.has(type);
+        const pill = listEl.createEl('button', {
+          cls: `cl-type-suggestion${isActive ? ' is-active' : ''}`,
+          text: type,
+          attr: {
+            type: 'button',
+            'aria-pressed': isActive ? 'true' : 'false',
+          },
+        });
+        pill.addEventListener('mousedown', e => e.preventDefault());
+        pill.addEventListener('click', () => {
+          if (isActive) {
+            void saveTypes(selected.filter(t => t !== type));
+          } else {
+            void saveTypes([...selected, type]);
+          }
+        });
+      }
     };
 
     const renderTypesUI = ({ refocus = false } = {}) => {
-      controlWrap.empty();
+      typesInputMount.empty();
       const selected = parseTypes(this.plugin.settings.calloutTypes);
-      const selectedSet = new Set(selected);
 
-      const inputRow = controlWrap.createDiv({ cls: 'cl-types-input-wrap' });
+      const inputRow = typesInputMount.createDiv({ cls: 'cl-types-input-wrap' });
 
       if (selected.length === 0) {
         inputRow.createSpan({
@@ -1180,42 +1469,171 @@ class CalloutLinksSettingTab extends PluginSettingTab {
         });
       }
 
-      // Vault-detected callout types for one-click toggling
-      const discovered = [...(this.plugin.discoveredTypes || [])].sort((a, b) => a.localeCompare(b));
-      if (discovered.length > 0) {
-        const suggestionsWrap = controlWrap.createDiv({ cls: 'cl-types-suggestions' });
-        suggestionsWrap.createSpan({
-          cls: 'cl-types-suggestions-label',
-          text: 'In your vault:',
-        });
-        const listEl = suggestionsWrap.createDiv({ cls: 'cl-types-suggestions-list' });
-        for (const type of discovered.slice(0, 18)) {
-          const isActive = selectedSet.has(type);
-          const pill = listEl.createEl('button', {
-            cls: `cl-type-suggestion${isActive ? ' is-active' : ''}`,
-            text: type,
-            attr: {
-              type: 'button',
-              'aria-pressed': isActive ? 'true' : 'false',
-            },
-          });
-          pill.addEventListener('mousedown', e => e.preventDefault());
-          pill.addEventListener('click', () => {
-            if (isActive) {
-              void saveTypes(selected.filter(t => t !== type));
-            } else {
-              void saveTypes([...selected, type]);
-            }
-          });
-        }
-      }
-
+      renderDiscoveredTypes();
       if (refocus) input.focus();
     };
 
+    this._refreshTypesSection = renderDiscoveredTypes;
     renderTypesUI();
 
-    // 2. Behavior toggles
+    // 2. Folder restrictions (searchable multi-folder pickers with live autocomplete)
+    const folderSettings = [
+      {
+        key: 'includedFolders',
+        name: 'Included folders',
+        desc: 'Choose folders and their subfolders to index. Leave empty to include all folders. To save a path that has no match, press Enter.',
+        emptyBadge: 'Entire vault',
+        emptyPlaceholder: 'Search folders to include…',
+        addPlaceholder: 'Add another folder…',
+        clearLabel: 'Reset to all',
+        ariaLabel: 'Included folders, search or type a folder path',
+      },
+      {
+        key: 'excludedFolders',
+        name: 'Excluded folders',
+        desc: 'Always skip these folders and their subfolders, including within an included folder.',
+        emptyBadge: null,
+        emptyPlaceholder: 'Search folders to exclude (e.g. Templates, Archive)…',
+        addPlaceholder: 'Add another folder…',
+        clearLabel: 'Clear all',
+        ariaLabel: 'Excluded folders, search or type a folder path',
+      },
+    ];
+
+    for (const cfg of folderSettings) {
+      const folderSetting = new Setting(containerEl)
+        .setName(cfg.name)
+        .setDesc(cfg.desc);
+      folderSetting.settingEl.addClass('cl-setting-stacked');
+
+      const folderControlWrap = folderSetting.controlEl.createDiv({ cls: 'cl-types-control' });
+      let currentSuggest = null;
+
+      const saveFolders = (list, { refocus = false } = {}) => {
+        const clean = core.parseFolderList(list);
+        const value = clean.join('\n');
+        if (value === this.plugin.settings[cfg.key]) return;
+        this.plugin.settings[cfg.key] = value;
+        this.plugin.scheduleReindex(100);
+        renderDiscoveredTypes();
+        renderFolderUI({ refocus });
+        persistIndexSettings();
+      };
+
+      const renderFolderUI = ({ refocus = false } = {}) => {
+        if (currentSuggest) {
+          currentSuggest.close?.();
+          this._activeSuggests.delete(currentSuggest);
+          currentSuggest = null;
+        }
+        folderControlWrap.empty();
+
+        const selected = core.parseFolderList(this.plugin.settings[cfg.key]);
+        const inputRow = folderControlWrap.createDiv({ cls: 'cl-types-input-wrap' });
+
+        if (selected.length === 0 && cfg.emptyBadge) {
+          inputRow.createSpan({
+            cls: 'cl-types-all-badge',
+            text: cfg.emptyBadge,
+          });
+        } else {
+          for (const folder of selected) {
+            const chip = inputRow.createSpan({ cls: 'cl-type-chip cl-folder-chip is-selected' });
+            chip.createSpan({ cls: 'cl-folder-chip-label', text: folder, attr: { title: folder } });
+            const removeBtn = chip.createEl('button', {
+              cls: 'cl-type-chip-remove',
+              text: '×',
+              attr: { type: 'button', 'aria-label': `Remove ${folder}` },
+            });
+            removeBtn.addEventListener('mousedown', e => e.preventDefault());
+            removeBtn.addEventListener('click', () => {
+              saveFolders(selected.filter(item => item !== folder), { refocus: true });
+            });
+          }
+        }
+
+        const input = inputRow.createEl('input', {
+          cls: 'cl-types-text-input cl-folder-text-input',
+          attr: {
+            type: 'text',
+            placeholder: selected.length ? cfg.addPlaceholder : cfg.emptyPlaceholder,
+            spellcheck: 'false',
+            autocapitalize: 'off',
+            autocorrect: 'off',
+            autocomplete: 'off',
+            'aria-label': cfg.ariaLabel,
+          },
+        });
+
+        // Keep focus for successive additions without opening an empty popover during reindex.
+        if (refocus) input.focus();
+        currentSuggest = new FolderInputSuggest(this.app, input, {
+          getFolders: () => this.getVaultFolders(),
+          getSelected: () => core.parseFolderList(this.plugin.settings[cfg.key]),
+          onPick: folder => {
+            void saveFolders([...core.parseFolderList(this.plugin.settings[cfg.key]), folder], { refocus: true });
+          },
+        });
+        this._activeSuggests.add(currentSuggest);
+
+        input.addEventListener('keydown', e => {
+          if (e.isComposing || e.keyCode === 229) return;
+          if (e.key === 'Enter') {
+            if (e.defaultPrevented) return;
+            const raw = input.value.trim();
+            if (!raw) return;
+            const matches = currentSuggest ? currentSuggest.getSuggestions(raw) : [];
+            if (matches.length > 0) return;
+            e.preventDefault();
+            const additions = core.parseFolderList(raw);
+            if (additions.length) {
+              input.value = '';
+              currentSuggest?.close?.();
+              void saveFolders([...selected, ...additions], { refocus: true });
+            }
+          } else if (e.key === 'Backspace' && !input.value && selected.length) {
+            e.preventDefault();
+            currentSuggest?.close?.();
+            void saveFolders(selected.slice(0, -1), { refocus: true });
+          }
+        });
+
+        input.addEventListener('paste', e => {
+          const text = e.clipboardData?.getData?.('text') || '';
+          if (!/[\r\n]/.test(text)) return;
+          e.preventDefault();
+          const additions = core.parseFolderList(text);
+          if (additions.length) {
+            input.value = '';
+            currentSuggest?.close?.();
+            void saveFolders([...selected, ...additions], { refocus: true });
+          }
+        });
+
+        inputRow.addEventListener('click', e => {
+          if (e.target === inputRow) input.focus();
+        });
+
+        if (selected.length > 0) {
+          const clearBtn = inputRow.createEl('button', {
+            cls: 'cl-types-clear-btn',
+            text: cfg.clearLabel,
+            attr: { type: 'button' },
+          });
+          clearBtn.addEventListener('mousedown', e => e.preventDefault());
+          clearBtn.addEventListener('click', () => {
+            saveFolders([], { refocus: true });
+          });
+        }
+
+      };
+
+      renderFolderUI();
+    }
+
+    // 3. Behavior toggles
+    new Setting(containerEl).setName('Behavior').setHeading();
+
     new Setting(containerEl)
       .setName('Clickable titles on embedded callouts')
       .setDesc(
@@ -1288,6 +1706,11 @@ class CalloutLinksSettingTab extends PluginSettingTab {
 
 // Main Callout Links Plugin Class
 module.exports = class CalloutLinksPlugin extends Plugin {
+  discoveredTypesByPath = new Map();
+  excludedEmbedLookups = new WeakMap();
+  excludedSourceReads = new WeakMap();
+  fileIndexRequests = new WeakMap();
+
   async loadSettings() {
     this.settings = Object.assign({}, DEFAULT_SETTINGS, await this.loadData());
   }
@@ -1296,17 +1719,47 @@ module.exports = class CalloutLinksPlugin extends Plugin {
     return core.parseAllowedTypes(this.settings?.calloutTypes);
   }
 
-  scheduleReindex() {
-    if (this._reindexTimer) clearTimeout(this._reindexTimer);
+  getFolderFilter() {
+    return core.createFolderFilter({
+      includedFolders: this.settings?.includedFolders,
+      excludedFolders: this.settings?.excludedFolders,
+    });
+  }
+
+  isPathIndexed(filePath) {
+    return core.isPathAllowed(filePath, this.getFolderFilter());
+  }
+
+  invalidateIndex() {
+    this.indexReady = false;
+    this._indexGen++;
+    this._indexChanges = null;
+    if (this._reindexTimer) {
+      clearTimeout(this._reindexTimer);
+      this._reindexTimer = null;
+    }
+  }
+
+  scheduleReindex(delay = 350) {
+    if (this._unloaded) return;
+    this.invalidateIndex();
     this._reindexTimer = setTimeout(() => {
       this._reindexTimer = null;
-      void this.buildInitialIndex();
-    }, 350);
+      void this.ensureIndexReady({ flushScheduled: false });
+    }, delay);
   }
 
   async saveSettings() {
-    await this.saveData(this.settings);
-    this.applySettings();
+    const settings = { ...this.settings };
+    const previous = this._settingsSave || Promise.resolve();
+    const save = previous.catch(() => {}).then(() => this.saveData(settings));
+    this._settingsSave = save;
+    try {
+      await save;
+      if (this._settingsSave === save && !this._unloaded) this.applySettings();
+    } finally {
+      if (this._settingsSave === save) this._settingsSave = null;
+    }
   }
 
   applySettings() {
@@ -1333,14 +1786,16 @@ module.exports = class CalloutLinksPlugin extends Plugin {
     this.embedSources = new WeakMap();
     this.embedTitleDetachers = new WeakMap();
     this.environments = new Map(); // filePath -> Environment[]
-    this.discoveredTypes = new Set(); // all callout types seen across the vault
     this.indexReady = false;
     this.titleDetachers = new Set();
     this.embedCleanups = new Map(); // HTMLElement -> Set<Function>
     this._indexGen = 0;
+    this._indexPromise = null;
     this._reindexTimer = null;
+    this._unloaded = false;
 
-    this.addSettingTab(new CalloutLinksSettingTab(this.app, this));
+    this._settingTab = new CalloutLinksSettingTab(this.app, this);
+    this.addSettingTab(this._settingTab);
 
     // Primary Unified Command:
     // If text is highlighted -> creates a link to the callout (preserving wording).
@@ -1478,16 +1933,21 @@ module.exports = class CalloutLinksPlugin extends Plugin {
     this.registerEvent(
       this.app.vault.on('delete', file => {
         if (file instanceof TFile) {
-          this.environments.delete(file.path);
+          this.writeIndexEntry(file.path);
           this.recoverVisibleEmbeds();
         }
       })
     );
     this.registerEvent(
       this.app.vault.on('rename', (file, oldPath) => {
-        this.environments.delete(oldPath);
+        const hadOld = this.environments.has(oldPath);
+        this.writeIndexEntry(oldPath);
         if (file instanceof TFile && file.extension === 'md') {
-          void this.updateFileIndex(file);
+          void this.updateFileIndex(file).then(items => {
+            if (hadOld && !items.length && this.indexReady) this.recoverVisibleEmbeds();
+          });
+        } else if (hadOld && this.indexReady) {
+          this.recoverVisibleEmbeds();
         }
       })
     );
@@ -1547,7 +2007,12 @@ module.exports = class CalloutLinksPlugin extends Plugin {
   }
 
   onunload() {
+    this._unloaded = true;
+    this._settingTab?.hide();
     if (this._reindexTimer) { clearTimeout(this._reindexTimer); this._reindexTimer = null; }
+    this._indexPromise = null;
+    this._indexChanges = null;
+    this._indexGen++;
     this.hideCalloutRefPopover();
     if (this.embedCleanups) {
       for (const fns of this.embedCleanups.values()) {
@@ -1558,6 +2023,10 @@ module.exports = class CalloutLinksPlugin extends Plugin {
     if (this._domFlushFrame !== null && this._domFlushFrame !== undefined) {
       cancelAnimationFrame(this._domFlushFrame);
       this._domFlushFrame = null;
+    }
+    if (this._embedRecoveryFrame !== null && this._embedRecoveryFrame !== undefined) {
+      cancelAnimationFrame(this._embedRecoveryFrame);
+      this._embedRecoveryFrame = null;
     }
     if (this.domObserver) {
       this.domObserver.disconnect();
@@ -1574,6 +2043,7 @@ module.exports = class CalloutLinksPlugin extends Plugin {
     this.titleDetachers?.clear?.();
     for (const [embed, record] of this.recoveredEmbeds) this.removeRecoveredEmbed(embed, record);
     this.environments.clear();
+    this.discoveredTypesByPath.clear();
   }
 
   handleEditorLinkHover(event) {
@@ -1722,42 +2192,97 @@ module.exports = class CalloutLinksPlugin extends Plugin {
     return null;
   }
 
-  recordDiscoveredTypes(text, targetSet = this.discoveredTypes) {
-    if (!text || !targetSet) return;
+  get discoveredTypes() {
+    const types = new Set();
+    for (const fileTypes of this.discoveredTypesByPath.values()) {
+      for (const type of fileTypes) types.add(type);
+    }
+    return types;
+  }
+
+  scanDiscoveredTypes(text) {
+    const types = new Set();
     const re = /^\s*>\s*\[!([A-Za-z0-9_-]+)\]/gm;
     let m;
     while ((m = re.exec(text)) !== null) {
-      targetSet.add(m[1].toLowerCase());
+      types.add(m[1].toLowerCase());
+    }
+    return types;
+  }
+
+  writeIndexEntry(path, items = null, types = new Set()) {
+    this._indexChanges?.add(path);
+    if (items) this.environments.set(path, items);
+    else this.environments.delete(path);
+    const previous = this.discoveredTypesByPath.get(path);
+    if (types.size) this.discoveredTypesByPath.set(path, types);
+    else this.discoveredTypesByPath.delete(path);
+    if ((previous?.size || 0) !== types.size || [...types].some(type => !previous?.has(type))) {
+      if (this.indexReady) this._settingTab?.refreshDiscoveredTypes();
     }
   }
 
   async buildInitialIndex() {
+    if (this._indexPromise) return this._indexPromise;
+    if (this._unloaded) return 'superseded';
     const gen = ++this._indexGen;
+    const changedPaths = new Set();
+    this._indexChanges = changedPaths;
+    const promise = (async () => {
+      try {
+        const files = this.app.vault.getMarkdownFiles();
+        const nextMap = new Map();
+        const nextTypes = new Map();
+        const allowed = this.getAllowedTypes();
+        const folderFilter = this.getFolderFilter();
+        const pendingFiles = files.values();
+        const scanFiles = async () => {
+          while (gen === this._indexGen) {
+            const { value: file, done } = pendingFiles.next();
+            if (done) break;
+            try {
+              const path = file.path;
+              if (!core.isPathAllowed(path, folderFilter)) continue;
+              const openEditor = this.activeEditorFor(file);
+              const text = openEditor ? openEditor.getValue() : await this.app.vault.cachedRead(file);
+              if (gen !== this._indexGen || file.path !== path || this.app.vault.getAbstractFileByPath(path) !== file) continue;
+              const types = this.scanDiscoveredTypes(text);
+              if (types.size) nextTypes.set(path, types);
+              const items = core.scanEnvironments(text, path, allowed).map(entry => ({ ...entry, file }));
+              nextMap.set(path, items);
+            } catch (_) {}
+          }
+        };
+        const concurrentReads = Math.min(files.length, 8);
+        await Promise.all(Array.from({ length: concurrentReads }, scanFiles));
+        if (gen !== this._indexGen) return 'superseded';
+        for (const path of changedPaths) {
+          const items = this.environments.get(path);
+          const types = this.discoveredTypesByPath.get(path);
+          if (items) nextMap.set(path, items);
+          else nextMap.delete(path);
+          if (types) nextTypes.set(path, types);
+          else nextTypes.delete(path);
+        }
+        this.environments = nextMap;
+        this.discoveredTypesByPath = nextTypes;
+        this.indexReady = true;
+        this._settingTab?.refreshDiscoveredTypes?.();
+        this.recoverVisibleEmbeds();
+        return 'ok';
+      } catch (e) {
+        console.error('Callout Links: error building initial index', e);
+        return 'error';
+      }
+    })();
+    this._indexPromise = promise;
     try {
-      const files = this.app.vault.getMarkdownFiles();
-      const nextMap = new Map();
-      const nextTypes = new Set();
-      const allowed = this.getAllowedTypes();
-      await Promise.all(
-        files.map(async file => {
-          try {
-            const path = file.path;
-            const openEditor = this.activeEditorFor(file);
-            const text = openEditor ? openEditor.getValue() : await this.app.vault.cachedRead(file);
-            if (gen !== this._indexGen) return;
-            this.recordDiscoveredTypes(text, nextTypes);
-            const items = core.scanEnvironments(text, path, allowed).map(entry => ({ ...entry, file }));
-            nextMap.set(path, items);
-          } catch (_) {}
-        })
-      );
-      if (gen !== this._indexGen) return;
-      this.environments = nextMap;
-      this.discoveredTypes = nextTypes;
-      this.indexReady = true;
-      this.recoverVisibleEmbeds();
-    } catch (e) {
-      console.error('Callout Links: error building initial index', e);
+      return await promise;
+    } finally {
+      if (this._indexPromise === promise) {
+        this._indexPromise = null;
+        this._indexChanges = null;
+      }
     }
   }
 
@@ -1772,39 +2297,90 @@ module.exports = class CalloutLinksPlugin extends Plugin {
   }
 
   async updateFileIndex(file) {
+    if (this._unloaded) return [];
+    const generation = this._indexGen;
+    const request = {};
+    this.fileIndexRequests.set(file, request);
     try {
       const path = file.path;
+      if (!this.isPathIndexed(path)) {
+        const removed = this.environments.has(path);
+        this.writeIndexEntry(path);
+        if (removed && this.indexReady) this.recoverVisibleEmbeds();
+        return [];
+      }
       const openEditor = this.activeEditorFor(file);
       const text = openEditor ? openEditor.getValue() : await this.app.vault.cachedRead(file);
+      if (generation !== this._indexGen || this.fileIndexRequests.get(file) !== request) return [];
       if (file.path !== path || this.app.vault.getAbstractFileByPath(path) !== file) return [];
-      this.recordDiscoveredTypes(text);
+      if (!this.isPathIndexed(path)) {
+        const removed = this.environments.has(path);
+        this.writeIndexEntry(path);
+        if (removed && this.indexReady) this.recoverVisibleEmbeds();
+        return [];
+      }
       const items = core.scanEnvironments(text, path, this.getAllowedTypes()).map(entry => ({ ...entry, file }));
-      this.environments.set(path, items);
+      this.writeIndexEntry(path, items, this.scanDiscoveredTypes(text));
       if (this.indexReady) this.recoverVisibleEmbeds();
       return items;
     } catch (e) {
       return [];
+    } finally {
+      if (this.fileIndexRequests.get(file) === request) this.fileIndexRequests.delete(file);
     }
   }
 
+  async ensureIndexReady({ flushScheduled = true } = {}) {
+    while (!this.indexReady && !this._unloaded) {
+      if (this._reindexTimer) {
+        if (!flushScheduled) return false;
+        clearTimeout(this._reindexTimer);
+        this._reindexTimer = null;
+      }
+      const status = await this.buildInitialIndex();
+      if (status === 'error') return false;
+    }
+    return this.indexReady && !this._unloaded;
+  }
+
   async getEnvironments() {
-    // If the index isn't ready or empty, build it
-    if (!this.indexReady || this.environments.size === 0) {
-      await this.buildInitialIndex();
+    while (await this.ensureIndexReady()) {
+      if (!this.indexReady) continue;
+      const generation = this._indexGen;
+      // The active editor can have unsaved callout changes.
+      const activeView = this.app.workspace.getActiveViewOfType(MarkdownView);
+      const file = activeView?.file;
+      if (file?.extension === 'md' && this.isPathIndexed(file.path)) {
+        await this.updateFileIndex(file);
+      }
+      if (this.indexReady && generation === this._indexGen) {
+        return Array.from(this.environments.values()).flat();
+      }
     }
-    // Refresh current active file's environments in case user is actively typing
-    const activeView = this.app.workspace.getActiveViewOfType(MarkdownView);
-    if (activeView && activeView.file) {
-      await this.updateFileIndex(activeView.file);
+    return [];
+  }
+
+  getEmptyIndexNotice() {
+    const filter = this.getFolderFilter();
+    const hasTypeFilter = Boolean(this.getAllowedTypes());
+    const hasFolderFilter = filter.included.length > 0 || filter.excluded.length > 0;
+    if (hasTypeFilter && hasFolderFilter) {
+      return 'No callouts found matching your current type and folder filters.';
     }
-    return Array.from(this.environments.values()).flat();
+    if (hasTypeFilter) {
+      return 'No callouts found matching your current callout type filter.';
+    }
+    if (hasFolderFilter) {
+      return 'No callouts found matching your current folder filters.';
+    }
+    return 'No callouts found in vault.';
   }
 
   async searchCallouts() {
     try {
       const items = await this.getEnvironments();
       if (!items.length) {
-        new Notice('No callouts found in vault.');
+        new Notice(this.getEmptyIndexNotice());
         return;
       }
       const activePath = this.app.workspace.getActiveFile()?.path || '';
@@ -1870,7 +2446,7 @@ module.exports = class CalloutLinksPlugin extends Plugin {
     try {
       const items = await this.getEnvironments();
       if (!items.length) {
-        new Notice('No callouts found in vault.');
+        new Notice(this.getEmptyIndexNotice());
         return;
       }
 
@@ -2045,12 +2621,18 @@ module.exports = class CalloutLinksPlugin extends Plugin {
     const named = link.path
       ? this.app.metadataCache.getFirstLinkpathDest(link.path, sourcePath)
       : this.app.vault.getAbstractFileByPath(sourcePath);
+    if (named instanceof TFile && !this.isPathIndexed(named.path)) return null;
     const exact = (this.environments.get(named?.path) ?? []).filter(item => item.id === link.id);
     if (exact.length) return exact.length === 1 ? exact[0] : null;
+    return this.findMovedCallout(link.id, named);
+  }
+
+  findMovedCallout(id, named) {
     let match;
+    const folderFilter = this.getFolderFilter();
     for (const items of this.environments.values()) {
       for (const item of items) {
-        if (item.id !== link.id || item.file === named) continue;
+        if (item.id !== id || item.file === named || !core.isPathAllowed(item.filePath, folderFilter)) continue;
         if (match) return null;
         match = item;
       }
@@ -2058,17 +2640,74 @@ module.exports = class CalloutLinksPlugin extends Plugin {
     return match ?? null;
   }
 
+  async readCalloutsById(file, id) {
+    const path = file.path;
+    const revision = file.stat?.mtime;
+    let pending = this.excludedSourceReads.get(file);
+    if (!pending || pending.path !== path || pending.revision !== revision) {
+      const openEditor = this.activeEditorFor(file);
+      const promise = (async () => {
+        const text = openEditor ? openEditor.getValue() : await this.app.vault.cachedRead(file);
+        return core.scanEnvironments(text, path);
+      })();
+      pending = { path, revision, promise };
+      this.excludedSourceReads.set(file, pending);
+    }
+    try {
+      const callouts = await pending.promise;
+      if (file.path !== path || file.stat?.mtime !== revision || this.app.vault.getAbstractFileByPath(path) !== file) return null;
+      return callouts
+        .filter(item => item.id === id)
+        .map(item => ({ ...item, file }));
+    } catch (_) {
+      return null;
+    } finally {
+      if (this.excludedSourceReads.get(file) === pending) this.excludedSourceReads.delete(file);
+    }
+  }
+
   async resolveEditableCallout(link, sourcePath) {
-    if (!this.indexReady) await this.buildInitialIndex();
+    await this.ensureIndexReady();
     const named = link.path
       ? this.app.metadataCache.getFirstLinkpathDest(link.path, sourcePath)
       : this.app.vault.getAbstractFileByPath(sourcePath);
-    if (named instanceof TFile && named.extension === 'md') await this.updateFileIndex(named);
+    if (named instanceof TFile && named.extension === 'md') {
+      if (this.isPathIndexed(named.path)) {
+        await this.updateFileIndex(named);
+      } else {
+        // Read on-demand for explicit existing embeds pointing outside folder filters
+        // without adding those files into the vault search index.
+        const matches = await this.readCalloutsById(named, link.id);
+        const direct = this.getUniqueAllowedCallout(matches);
+        if (direct) return direct;
+        if (matches?.length === 0 && link.path && this.mayRecoverMovedCallout(named, link.id)) {
+          const moved = this.findMovedCallout(link.id, named);
+          if (moved) {
+            await this.updateFileIndex(moved.file);
+            const current = this.findMovedCallout(link.id, named);
+            if (current) return current;
+          }
+        }
+        new Notice(`Could not find a unique source callout for ^${link.id}.`);
+        return null;
+      }
+    }
     const candidate = this.resolveCallout(link, sourcePath);
     if (candidate && candidate.file !== named) await this.updateFileIndex(candidate.file);
     const resolved = this.resolveCallout(link, sourcePath);
     if (!resolved) new Notice(`Could not find a unique source callout for ^${link.id}.`);
     return resolved;
+  }
+
+  mayRecoverMovedCallout(file, id) {
+    const cache = this.app.metadataCache.getFileCache(file);
+    return cache && !cache.blocks?.[id] && !cache.blocks?.[id.toLowerCase()];
+  }
+
+  getUniqueAllowedCallout(matches) {
+    if (matches?.length !== 1) return null;
+    const allowed = this.getAllowedTypes();
+    return !allowed || allowed.has(matches[0].type) ? matches[0] : null;
   }
 
   removeRecoveredEmbed(embed, record) {
@@ -2128,10 +2767,20 @@ module.exports = class CalloutLinksPlugin extends Plugin {
         const named = path
           ? this.app.metadataCache.getFirstLinkpathDest(path, sourcePath)
           : this.app.vault.getAbstractFileByPath(sourcePath);
-        const block = named && this.app.metadataCache.getFileCache(named)?.blocks?.[id];
+        const blocks = named && this.app.metadataCache.getFileCache(named)?.blocks;
+        const block = blocks && (blocks[id] || blocks[id.toLowerCase()]);
         if ((!block || embed.classList.contains('mod-empty') || embed.textContent.includes('Unable to find')) &&
             !embed.closest(`.cl-recovered-embed[data-anchor="${id}"]`)) {
-          target = this.resolveCallout({ path, id }, sourcePath);
+          if (named instanceof TFile && !this.isPathIndexed(named.path)) {
+            const lookup = this.lookupExcludedEmbed(embed, src, named, id);
+            if (!lookup.ready) continue;
+            target = this.getUniqueAllowedCallout(lookup.matches);
+            if (lookup.matches?.length === 0 && path && this.mayRecoverMovedCallout(named, id)) {
+              target = this.findMovedCallout(id, named);
+            }
+          } else {
+            target = this.resolveCallout({ path, id }, sourcePath);
+          }
         }
       }
       if (target && previous?.path === target.file.path && previous.snippet === target.snippet) {
@@ -2161,6 +2810,28 @@ module.exports = class CalloutLinksPlugin extends Plugin {
         console.error('Callout Links: could not render moved callout', error);
       });
     }
+  }
+
+  lookupExcludedEmbed(embed, src, file, id) {
+    const revision = file.stat?.mtime;
+    const previous = this.excludedEmbedLookups.get(embed);
+    if (previous?.src === src && previous.file === file && previous.path === file.path &&
+        previous.revision === revision) return previous;
+
+    const lookup = { src, file, path: file.path, revision, ready: false, matches: null };
+    this.excludedEmbedLookups.set(embed, lookup);
+    void this.readCalloutsById(file, id).then(matches => {
+      if (this._unloaded || this.excludedEmbedLookups.get(embed) !== lookup || !embed.isConnected) return;
+      lookup.matches = matches;
+      lookup.ready = true;
+      if (this._embedRecoveryFrame == null) {
+        this._embedRecoveryFrame = requestAnimationFrame(() => {
+          this._embedRecoveryFrame = null;
+          this.recoverVisibleEmbeds();
+        });
+      }
+    });
+    return lookup;
   }
 
   attachEditButtonsToEmbeds(el, ctx) {
@@ -2278,6 +2949,10 @@ module.exports = class CalloutLinksPlugin extends Plugin {
       .find(v => v instanceof MarkdownView && v.containerEl.contains(callout));
     const file = leafView?.file;
     if (!file) return;
+    if (!this.indexReady || !this.isPathIndexed(file.path)) {
+      if (this._refPopover) this.scheduleHideCalloutRefPopover();
+      return;
+    }
 
     const envs = this.environments?.get(file.path) || [];
     if (!envs.length) return;
@@ -2530,6 +3205,9 @@ module.exports = class CalloutLinksPlugin extends Plugin {
     // Double-click to edit in-place
     if (!embedEl._clDblClickAttached) {
       embedEl._clDblClickAttached = true;
+      const editorBlock = embedEl.parentElement;
+      const isEditorBlock = editorBlock?.classList.contains('cm-embed-block');
+      if (isEditorBlock) editorBlock.classList.add('cl-callout-embed-block');
       const onDblClick = e => {
         if (callout.hasClass('cl-in-place-editing')) return;
         if (embedNavigation.isInteractiveControl(e.target)) return;
@@ -2542,6 +3220,9 @@ module.exports = class CalloutLinksPlugin extends Plugin {
         embedEl.removeEventListener('dblclick', onDblClick);
         delete embedEl._clDblClickAttached;
         embedEl.removeClass('cl-callout-embed');
+        if (isEditorBlock && !editorBlock.querySelector(':scope > .internal-embed.cl-callout-embed')) {
+          editorBlock.classList.remove('cl-callout-embed-block');
+        }
       });
     }
 
