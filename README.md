@@ -68,18 +68,18 @@ Assign shortcuts in **Settings -> Hotkeys** (for example `⌥ L` for insert, `�
 
 ## Installation
 
-> [!NOTE]
-> Callout Links is available through BRAT and GitHub Releases.
+### Install from Community plugins
 
-### Install with BRAT
-Install and receive automatic updates with [BRAT](https://obsidian.md/plugins?id=obsidian42-brat):
-1. Install and enable **BRAT** from Community plugins.
-2. Run **BRAT: Add a beta plugin for testing** and paste:
-   `https://github.com/koltensaccount/obsidian-callout-links`
-3. Enable **Callout Links** in **Settings -> Community plugins**.
+Open **Settings → Community plugins → Browse**, search for **Callout Links**, then select **Install** and **Enable**. You can also [open the Callout Links listing](https://obsidian.md/plugins?id=callout-links).
+
+If BRAT already tracks Callout Links, remove it from BRAT's beta plugin list to switch to stable updates through Community plugins. Your installed copy and settings stay in place.
+
+### Beta testing with BRAT
+
+No beta is currently available. When a beta is published on [GitHub Releases](https://github.com/koltensaccount/obsidian-callout-links/releases), use [BRAT](https://obsidian.md/plugins?id=obsidian42-brat) 1.1.0 or later to add `https://github.com/koltensaccount/obsidian-callout-links` and select the beta version.
 
 ### Manual installation
-1. Download `main.js`, `manifest.json`, and `styles.css` from the latest GitHub Release.
+1. Download `main.js`, `manifest.json`, and `styles.css` from the [latest stable GitHub release](https://github.com/koltensaccount/obsidian-callout-links/releases/latest).
 2. Copy them into `<your-vault>/.obsidian/plugins/callout-links/`.
 3. Reload Obsidian and enable **Callout Links** in **Settings -> Community plugins**.
 
