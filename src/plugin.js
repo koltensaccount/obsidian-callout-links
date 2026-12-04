@@ -97,7 +97,19 @@ class EnvironmentPicker extends SuggestModal {
         .trim();
       if (compactPreview) {
         const previewEl = el.createDiv({ cls: 'cl-suggestion-preview' });
-        void MarkdownRenderer.render(this.app, compactPreview, previewEl, item.filePath, this.previewComponent);
+        void MarkdownRenderer.render(this.app, compactPreview, previewEl, item.filePath, this.previewComponent).then(() => {
+          // Strip event handlers and javascript: URIs from rendered markdown to prevent XSS
+          // from untrusted callout bodies (e.g. [x](javascript:...) or raw on*= attributes).
+          previewEl.querySelectorAll('*').forEach(node => {
+            [...node.attributes].forEach(attr => {
+              const name = attr.name.toLowerCase();
+              const value = attr.value.trim().toLowerCase();
+              if (name.startsWith('on') || (['href', 'src'].includes(name) && value.startsWith('javascript:'))) {
+                node.removeAttribute(attr.name);
+              }
+            });
+          });
+        });
       }
     }
   }
