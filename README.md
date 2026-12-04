@@ -48,6 +48,7 @@ Open **Settings -> Callout Links**:
 - **Callout types to index:** Leave empty to index every type in the current folder scope, or select specific types. The suggested types update when the folder scope changes.
 - **Included folders:** Search for and select any number of vault folders. Each selection includes its subfolders. Leave empty to include the entire vault.
 - **Excluded folders:** Search for folders and subfolders to skip. Exclusions take precedence over inclusions.
+- **Hide generated block IDs in Live Preview:** Hide standalone callout IDs that match the plugin's type and title naming scheme. Place the cursor on that line to reveal the ID, or switch the toggle off to show every ID.
 - **Clickable titles on embedded callouts:** Turn source-note navigation on or off when clicking an embedded callout's title.
 - **Show where callouts are referenced:** When hovering a callout that is linked or embedded in other notes, show a subtle floating list of every note that references it so you can jump straight there.
 

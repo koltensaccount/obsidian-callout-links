@@ -207,10 +207,14 @@ function slug(input) {
     .slice(0, 56);
 }
 
-function uniqueId(env, text, reservedIds = []) {
+function blockIdBase(env) {
   const prefix = TYPES.get(env.type) || slug(env.type) || 'callout';
   const titleSlug = slug(env.title || env.rawTitle || '');
-  const base = `${prefix}-${titleSlug || 'item'}`;
+  return `${prefix}-${titleSlug || 'item'}`;
+}
+
+function uniqueId(env, text, reservedIds = []) {
+  const base = blockIdBase(env);
   const ids = new Set(reservedIds);
   for (const match of text.matchAll(/(?:^|\s)\^([a-zA-Z0-9-]+)[ \t]*(?=\r?$)/gm)) ids.add(match[1]);
   let id = base;
@@ -250,6 +254,32 @@ function ensureBlockId(text, original, reservedIds) {
     insertionOffset: current.end,
     insertion,
   };
+}
+
+function generatedBlockIdRanges(text) {
+  if (!text.includes('\n^')) return [];
+  const matchingIds = new Set();
+  for (const callout of scanEnvironments(text)) {
+    // Leave ambiguous indentation alone. It can be a Markdown code block.
+    if (!callout.externalId || /^(?: {4}| {0,3}\t)/.test(callout.snippet)) continue;
+    const base = blockIdBase(callout);
+    const { id } = callout;
+    if (id === base || (id.startsWith(`${base}-`) && /^(?:[2-9]|[1-9]\d+)$/.test(id.slice(base.length + 1)))) {
+      matchingIds.add(id);
+    }
+  }
+  if (!matchingIds.size) return [];
+
+  const matches = new Map();
+  for (const match of text.matchAll(/(?:^|[ \t])\^([a-zA-Z0-9-]+)[ \t]*\r?$/gm)) {
+    const [, id] = match;
+    if (!matchingIds.has(id)) continue;
+    const standalone = match[0].startsWith('^');
+    const from = match.index;
+    matches.set(id, standalone && !matches.has(id) ? { from, to: from + id.length + 1 } : null);
+  }
+
+  return [...matches.values()].filter(Boolean);
 }
 
 function noteTarget(path) {
@@ -613,6 +643,7 @@ module.exports = {
   scanEnvironments,
   findSameEnvironment,
   ensureBlockId,
+  generatedBlockIdRanges,
   slug,
   uniqueId,
   noteTarget,
@@ -788,6 +819,59 @@ module.exports = {
 
 return module.exports;
 })();
+const blockIdVisibility = (() => {
+const module = { exports: {} };
+'use strict';
+
+function editorExtension(plugin, editorLivePreviewField, findRanges) {
+  const { Decoration, ViewPlugin } = require('@codemirror/view');
+  const hiddenId = Decoration.mark({ class: 'cl-hidden-block-id' });
+
+  return ViewPlugin.fromClass(class {
+    constructor(view) {
+      this.view = view;
+      plugin.blockIdViews.add(view);
+      this.refresh(view.state);
+    }
+
+    update({ state }) {
+      this.refresh(state);
+    }
+
+    destroy() {
+      plugin.blockIdViews.delete(this.view);
+    }
+
+    refresh(state) {
+      const livePreview = state.field(editorLivePreviewField, false);
+      if (!livePreview || !plugin.settings.hideGeneratedBlockIds) {
+        this.decorations = Decoration.none;
+        this.doc = this.ranges = this.selection = null;
+        return;
+      }
+
+      if (this.doc === state.doc && this.selection === state.selection) return;
+      if (this.doc !== state.doc) {
+        this.doc = state.doc;
+        this.ranges = findRanges(state.doc.toString());
+      }
+
+      this.selection = state.selection;
+      const selectedLines = state.selection.ranges.map(({ from, to }) => ({
+        from: state.doc.lineAt(from).from,
+        to: state.doc.lineAt(to).to,
+      }));
+      this.decorations = Decoration.set(this.ranges
+        .filter(id => !selectedLines.some(line => line.from <= id.to && line.to >= id.from))
+        .map(({ from, to }) => hiddenId.range(from, to)));
+    }
+  }, { decorations: value => value.decorations });
+}
+
+module.exports = { editorExtension };
+
+return module.exports;
+})();
 'use strict';
 
 const {
@@ -803,6 +887,7 @@ const {
   TFile,
   TFolder,
   AbstractInputSuggest,
+  editorLivePreviewField,
   setIcon,
   PluginSettingTab,
   Platform,
@@ -1204,6 +1289,7 @@ const DEFAULT_SETTINGS = {
   excludedFolders: '',
   enableTitleLinks: true,
   showCalloutReferences: true,
+  hideGeneratedBlockIds: true,
 };
 
 const FolderSuggestBase = typeof AbstractInputSuggest === 'function' ? AbstractInputSuggest : class {};
@@ -1329,10 +1415,10 @@ class CalloutLinksSettingTab extends PluginSettingTab {
       return set ? [...set] : [];
     };
 
-    const persistIndexSettings = () => {
+    const persistSettings = () => {
       void this.plugin.saveSettings().catch(error => {
-        console.error('Callout Links: could not save indexing settings', error);
-        new Notice('Callout Links could not save your indexing settings.');
+        console.error('Callout Links: could not save settings', error);
+        new Notice('Callout Links could not save your settings.');
       });
     };
 
@@ -1341,7 +1427,7 @@ class CalloutLinksSettingTab extends PluginSettingTab {
       this.plugin.settings.calloutTypes = clean.join(', ');
       this.plugin.scheduleReindex();
       renderTypesUI({ refocus });
-      persistIndexSettings();
+      persistSettings();
     };
 
     const renderDiscoveredTypes = () => {
@@ -1517,7 +1603,7 @@ class CalloutLinksSettingTab extends PluginSettingTab {
         this.plugin.scheduleReindex(100);
         renderDiscoveredTypes();
         renderFolderUI({ refocus });
-        persistIndexSettings();
+        persistSettings();
       };
 
       const renderFolderUI = ({ refocus = false } = {}) => {
@@ -1635,6 +1721,17 @@ class CalloutLinksSettingTab extends PluginSettingTab {
     new Setting(containerEl).setName('Behavior').setHeading();
 
     new Setting(containerEl)
+      .setName('Hide generated block IDs in Live Preview')
+      .setDesc('Hide callout IDs that match the Callout Links naming scheme. Move the cursor onto an ID line to reveal it.')
+      .addToggle(toggle =>
+        toggle.setValue(this.plugin.settings.hideGeneratedBlockIds).onChange(value => {
+          this.plugin.settings.hideGeneratedBlockIds = value;
+          this.plugin.refreshBlockIdViews();
+          persistSettings();
+        })
+      );
+
+    new Setting(containerEl)
       .setName('Clickable titles on embedded callouts')
       .setDesc(
         'Click an embedded callout title to open its source note. Hold Cmd or Ctrl while clicking to open in a new tab.'
@@ -1710,9 +1807,20 @@ module.exports = class CalloutLinksPlugin extends Plugin {
   excludedEmbedLookups = new WeakMap();
   excludedSourceReads = new WeakMap();
   fileIndexRequests = new WeakMap();
+  blockIdViews = new Set();
 
   async loadSettings() {
     this.settings = Object.assign({}, DEFAULT_SETTINGS, await this.loadData());
+  }
+
+  refreshBlockIdViews() {
+    if (this._blockIdRefreshPending) return;
+    this._blockIdRefreshPending = true;
+    queueMicrotask(() => {
+      this._blockIdRefreshPending = false;
+      if (this._unloaded) return;
+      for (const view of this.blockIdViews) view.dispatch({});
+    });
   }
 
   getAllowedTypes() {
@@ -1796,6 +1904,11 @@ module.exports = class CalloutLinksPlugin extends Plugin {
 
     this._settingTab = new CalloutLinksSettingTab(this.app, this);
     this.addSettingTab(this._settingTab);
+    if (editorLivePreviewField) {
+      this.registerEditorExtension(blockIdVisibility.editorExtension(
+        this, editorLivePreviewField, core.generatedBlockIdRanges
+      ));
+    }
 
     // Primary Unified Command:
     // If text is highlighted -> creates a link to the callout (preserving wording).

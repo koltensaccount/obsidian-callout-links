@@ -451,6 +451,25 @@ test('folder settings default to empty strings and index the entire vault', asyn
   assert.equal(items.length, 7);
 });
 
+test('upgrading settings and saving the ID visibility preference preserves existing settings and notes', async () => {
+  const oldSettings = {
+    calloutTypes: 'definition',
+    includedFolders: 'Notes',
+    excludedFolders: 'Notes/Archive',
+    enableTitleLinks: false,
+    showCalloutReferences: false,
+  };
+  const h = createHarness(sampleVault, oldSettings);
+  await h.plugin.loadSettings();
+  assert.deepEqual(h.plugin.settings, { ...oldSettings, hideGeneratedBlockIds: true });
+  h.plugin.settings.hideGeneratedBlockIds = false;
+  await h.plugin.saveSettings();
+  await h.plugin.loadSettings();
+  assert.deepEqual(h.plugin.settings, { ...oldSettings, hideGeneratedBlockIds: false });
+  assert.deepEqual(Object.fromEntries(h.contents), sampleVault);
+  assert.equal(h.getProcessCalls(), 0);
+});
+
 test('includedFolders restricts index without sibling prefix collision and updates discoveredTypes', async () => {
   const h = createHarness(sampleVault, {
     includedFolders: '  /Notes/ \n\n\\Archive\\2025\\',

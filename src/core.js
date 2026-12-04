@@ -203,10 +203,14 @@ function slug(input) {
     .slice(0, 56);
 }
 
-function uniqueId(env, text, reservedIds = []) {
+function blockIdBase(env) {
   const prefix = TYPES.get(env.type) || slug(env.type) || 'callout';
   const titleSlug = slug(env.title || env.rawTitle || '');
-  const base = `${prefix}-${titleSlug || 'item'}`;
+  return `${prefix}-${titleSlug || 'item'}`;
+}
+
+function uniqueId(env, text, reservedIds = []) {
+  const base = blockIdBase(env);
   const ids = new Set(reservedIds);
   for (const match of text.matchAll(/(?:^|\s)\^([a-zA-Z0-9-]+)[ \t]*(?=\r?$)/gm)) ids.add(match[1]);
   let id = base;
@@ -246,6 +250,32 @@ function ensureBlockId(text, original, reservedIds) {
     insertionOffset: current.end,
     insertion,
   };
+}
+
+function generatedBlockIdRanges(text) {
+  if (!text.includes('\n^')) return [];
+  const matchingIds = new Set();
+  for (const callout of scanEnvironments(text)) {
+    // Leave ambiguous indentation alone. It can be a Markdown code block.
+    if (!callout.externalId || /^(?: {4}| {0,3}\t)/.test(callout.snippet)) continue;
+    const base = blockIdBase(callout);
+    const { id } = callout;
+    if (id === base || (id.startsWith(`${base}-`) && /^(?:[2-9]|[1-9]\d+)$/.test(id.slice(base.length + 1)))) {
+      matchingIds.add(id);
+    }
+  }
+  if (!matchingIds.size) return [];
+
+  const matches = new Map();
+  for (const match of text.matchAll(/(?:^|[ \t])\^([a-zA-Z0-9-]+)[ \t]*\r?$/gm)) {
+    const [, id] = match;
+    if (!matchingIds.has(id)) continue;
+    const standalone = match[0].startsWith('^');
+    const from = match.index;
+    matches.set(id, standalone && !matches.has(id) ? { from, to: from + id.length + 1 } : null);
+  }
+
+  return [...matches.values()].filter(Boolean);
 }
 
 function noteTarget(path) {
@@ -609,6 +639,7 @@ module.exports = {
   scanEnvironments,
   findSameEnvironment,
   ensureBlockId,
+  generatedBlockIdRanges,
   slug,
   uniqueId,
   noteTarget,

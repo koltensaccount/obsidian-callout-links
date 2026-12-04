@@ -13,6 +13,7 @@ const {
   TFile,
   TFolder,
   AbstractInputSuggest,
+  editorLivePreviewField,
   setIcon,
   PluginSettingTab,
   Platform,
@@ -414,6 +415,7 @@ const DEFAULT_SETTINGS = {
   excludedFolders: '',
   enableTitleLinks: true,
   showCalloutReferences: true,
+  hideGeneratedBlockIds: true,
 };
 
 const FolderSuggestBase = typeof AbstractInputSuggest === 'function' ? AbstractInputSuggest : class {};
@@ -539,10 +541,10 @@ class CalloutLinksSettingTab extends PluginSettingTab {
       return set ? [...set] : [];
     };
 
-    const persistIndexSettings = () => {
+    const persistSettings = () => {
       void this.plugin.saveSettings().catch(error => {
-        console.error('Callout Links: could not save indexing settings', error);
-        new Notice('Callout Links could not save your indexing settings.');
+        console.error('Callout Links: could not save settings', error);
+        new Notice('Callout Links could not save your settings.');
       });
     };
 
@@ -551,7 +553,7 @@ class CalloutLinksSettingTab extends PluginSettingTab {
       this.plugin.settings.calloutTypes = clean.join(', ');
       this.plugin.scheduleReindex();
       renderTypesUI({ refocus });
-      persistIndexSettings();
+      persistSettings();
     };
 
     const renderDiscoveredTypes = () => {
@@ -727,7 +729,7 @@ class CalloutLinksSettingTab extends PluginSettingTab {
         this.plugin.scheduleReindex(100);
         renderDiscoveredTypes();
         renderFolderUI({ refocus });
-        persistIndexSettings();
+        persistSettings();
       };
 
       const renderFolderUI = ({ refocus = false } = {}) => {
@@ -845,6 +847,17 @@ class CalloutLinksSettingTab extends PluginSettingTab {
     new Setting(containerEl).setName('Behavior').setHeading();
 
     new Setting(containerEl)
+      .setName('Hide generated block IDs in Live Preview')
+      .setDesc('Hide callout IDs that match the Callout Links naming scheme. Move the cursor onto an ID line to reveal it.')
+      .addToggle(toggle =>
+        toggle.setValue(this.plugin.settings.hideGeneratedBlockIds).onChange(value => {
+          this.plugin.settings.hideGeneratedBlockIds = value;
+          this.plugin.refreshBlockIdViews();
+          persistSettings();
+        })
+      );
+
+    new Setting(containerEl)
       .setName('Clickable titles on embedded callouts')
       .setDesc(
         'Click an embedded callout title to open its source note. Hold Cmd or Ctrl while clicking to open in a new tab.'
@@ -920,9 +933,20 @@ module.exports = class CalloutLinksPlugin extends Plugin {
   excludedEmbedLookups = new WeakMap();
   excludedSourceReads = new WeakMap();
   fileIndexRequests = new WeakMap();
+  blockIdViews = new Set();
 
   async loadSettings() {
     this.settings = Object.assign({}, DEFAULT_SETTINGS, await this.loadData());
+  }
+
+  refreshBlockIdViews() {
+    if (this._blockIdRefreshPending) return;
+    this._blockIdRefreshPending = true;
+    queueMicrotask(() => {
+      this._blockIdRefreshPending = false;
+      if (this._unloaded) return;
+      for (const view of this.blockIdViews) view.dispatch({});
+    });
   }
 
   getAllowedTypes() {
@@ -1006,6 +1030,11 @@ module.exports = class CalloutLinksPlugin extends Plugin {
 
     this._settingTab = new CalloutLinksSettingTab(this.app, this);
     this.addSettingTab(this._settingTab);
+    if (editorLivePreviewField) {
+      this.registerEditorExtension(blockIdVisibility.editorExtension(
+        this, editorLivePreviewField, core.generatedBlockIdRanges
+      ));
+    }
 
     // Primary Unified Command:
     // If text is highlighted -> creates a link to the callout (preserving wording).

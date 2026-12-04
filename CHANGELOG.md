@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.0
+
+- Callout Links now hides matching callout block IDs in Live Preview by default. Move the cursor onto the ID line to reveal it, or turn off **Hide generated block IDs in Live Preview** in Callout Links settings.
+- The display change preserves your Markdown, block IDs, links, and embeds. IDs outside the plugin's naming scheme stay visible in Live Preview.
+
 ## 1.1.0
 
 - Search and select multiple vault folders to include or exclude. Folder rules apply to subfolders, and exclusions take precedence.

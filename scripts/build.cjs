@@ -9,6 +9,7 @@ const checkOnly = process.argv.includes('--check');
 const jsModules = [
   ['core', 'src/core.js'],
   ['embedNavigation', 'src/embed-navigation.js'],
+  ['blockIdVisibility', 'src/block-id-visibility.js'],
 ];
 
 const pluginSource = fs.readFileSync(path.join(root, 'src/plugin.js'), 'utf8');

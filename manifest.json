@@ -1,7 +1,7 @@
 {
   "id": "callout-links",
   "name": "Callout Links",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "minAppVersion": "1.6.0",
   "description": "Link text to callouts, search callouts across your vault, and insert synchronized callout embeds you can edit from anywhere.",
   "author": "koltensaccount",

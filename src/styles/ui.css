@@ -1,6 +1,11 @@
 /* Callout Links Plugin UI Styling
    Theme-agnostic functional styles using native Obsidian tokens. */
 
+/* Leave hidden block ID text in the editor's layout so the line stays reachable. */
+.cm-editor .cl-hidden-block-id {
+  opacity: 0;
+}
+
 /* Suggestion Picker */
 .cl-suggestion-item {
   display: flex;
