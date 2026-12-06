@@ -39,6 +39,16 @@ Trigger **Search callouts** (e.g. `⌘ L`) from any note to find any indexed cal
 - **Readable jumps in Live Preview:** Picking a result opens the note, centers the callout, and flashes a brief theme-matched highlight while keeping the callout rendered and readable instead of exploding it into raw Markdown.
 - **Clean previews:** Display math renders inline inside search results and embedded images show tidy text labels so the picker stays fast and scannable.
 
+## Digital Garden compatibility
+
+If you publish your vault with [Obsidian Digital Garden](https://dg-docs.ole.dev/), install the companion site plugin **[garden-plugin-callout-links](https://github.com/koltensaccount/garden-plugin-callout-links)** to keep the same callout link and embed experience online:
+
+- **Seamless whole-callout embeds:** Embedded callouts (`![[Note#^id]]`) keep their native callout styling without bulky transclusion frames or duplicate titles.
+- **Clickable source titles & private-note safety:** Embedded callout titles link back to their published source notes, while callouts embedded from unpublished notes stay visible without broken links.
+- **Callout hover previews & jump polish:** Hovering a callout link previews the target callout directly, and jumping to a callout adds sticky-header scroll clearance and a subtle target highlight.
+
+When Callout Links detects the Digital Garden plugin in your vault, a **Digital Garden** section also appears in **Settings -> Callout Links** so exported PDFs can link callout references and embedded titles directly to your published site (only for notes marked with `dg-publish: true`).
+
 ---
 
 ## Settings

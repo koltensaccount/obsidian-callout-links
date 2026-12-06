@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.3.0
+
+- Added optional Digital Garden PDF export support: when the Digital Garden plugin is detected in your vault, Callout Links can rewrite callout links and embedded callout titles to your published Digital Garden URLs during Obsidian PDF export. Only notes explicitly marked with `dg-publish: true` are linked; the section stays hidden for vaults without Digital Garden.
+- Documented Digital Garden setup and the standalone `garden-plugin-callout-links` companion plugin in the README.
+
 ## 1.2.0
 
 - Callout Links now hides matching callout block IDs in Live Preview by default. Move the cursor onto the ID line to reveal it, or turn off **Hide generated block IDs in Live Preview** in Callout Links settings.

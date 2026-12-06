@@ -626,6 +626,129 @@ function filterFolderSuggestions(allFolders, query = '', selectedFolders = [], l
   return scored.slice(0, limit).map(entry => entry.folder);
 }
 
+/**
+ * Returns true strictly when a note's frontmatter explicitly marks it published
+ * for Obsidian Digital Garden (`dg-publish: true`).
+ * @param {Record<string, unknown> | null | undefined} frontmatter
+ * @returns {boolean}
+ */
+function isDigitalGardenNotePublic(frontmatter) {
+  return Boolean(frontmatter && frontmatter['dg-publish'] === true);
+}
+
+/**
+ * Normalizes a Digital Garden site base URL (requires http:// or https://, strips trailing slashes).
+ * @param {unknown} raw
+ * @returns {string}
+ */
+function normalizeDigitalGardenBaseUrl(raw) {
+  if (typeof raw !== 'string') return '';
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return '';
+    return `${parsed.origin}${parsed.pathname}`.replace(/\/+$/, '');
+  } catch (_) {
+    return '';
+  }
+}
+
+function slugifyGardenSegment(segment) {
+  return String(segment || '')
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/&/g, ' and ')
+    .replace(/([a-z\d])([A-Z])/g, '$1-$2')
+    .replace(/([A-Z]+)([A-Z][a-z])/g, '$1-$2')
+    .replace(/([a-zA-Z])(\d)/g, '$1-$2')
+    .replace(/(\d)([a-zA-Z])/g, '$1-$2')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+}
+
+/**
+ * Applies Obsidian Digital Garden `from:to` path rewrite rules to a vault note path (without `.md`).
+ * @param {string} notePath
+ * @param {string} [rulesRaw]
+ * @returns {string}
+ */
+function applyDigitalGardenRewriteRules(notePath, rulesRaw = '') {
+  let current = normalizeFolderPath(notePath);
+  if (!current || typeof rulesRaw !== 'string' || !rulesRaw.trim()) return current;
+  for (const line of rulesRaw.split(/[\r\n]+/)) {
+    const colon = line.indexOf(':');
+    if (colon <= 0) continue;
+    const from = normalizeFolderPath(line.slice(0, colon));
+    const to = normalizeFolderPath(line.slice(colon + 1));
+    if (!from) continue;
+    if (current === from) {
+      current = to;
+    } else if (current.startsWith(`${from}/`)) {
+      const rest = current.slice(from.length + 1);
+      current = to ? `${to}/${rest}` : rest;
+    }
+  }
+  return current;
+}
+
+/**
+ * Resolves the public Digital Garden URL for a callout block ID in a published note.
+ * Strictly returns null unless `frontmatter['dg-publish'] === true` and `baseUrl` is valid.
+ * @param {{ baseUrl?: string, filePath?: string, frontmatter?: Record<string, unknown>, blockId?: string, slugifyEnabled?: boolean, pathRewriteRules?: string }} options
+ * @returns {string | null}
+ */
+function resolveDigitalGardenCalloutUrl(options = {}) {
+  const {
+    baseUrl = '',
+    filePath = '',
+    frontmatter = null,
+    blockId = '',
+    slugifyEnabled = true,
+    pathRewriteRules = '',
+  } = options;
+
+  const cleanBase = normalizeDigitalGardenBaseUrl(baseUrl);
+  const cleanId = typeof blockId === 'string' ? blockId.replace(/^\^/, '').trim() : '';
+  if (!cleanBase || !cleanId || !isDigitalGardenNotePublic(frontmatter)) return null;
+
+  const tags = Array.isArray(frontmatter.tags)
+    ? frontmatter.tags.map(t => String(t).replace(/^#/, '').trim())
+    : typeof frontmatter.tags === 'string'
+      ? frontmatter.tags.split(/[,\s]+/).map(t => t.replace(/^#/, '').trim()).filter(Boolean)
+      : [];
+
+  let route = '';
+  const explicitPermalink =
+    (typeof frontmatter['dg-permalink'] === 'string' && frontmatter['dg-permalink'].trim()) ||
+    (typeof frontmatter.permalink === 'string' && frontmatter.permalink.trim()) ||
+    '';
+
+  if (frontmatter['dg-home'] === true || tags.includes('gardenEntry')) {
+    route = '/';
+  } else if (explicitPermalink) {
+    const p = explicitPermalink.replace(/^\/+|\/+$/g, '');
+    route = p ? `/${p}/` : '/';
+  } else {
+    const sourcePath =
+      typeof frontmatter['dg-path'] === 'string' && frontmatter['dg-path'].trim()
+        ? frontmatter['dg-path'].trim()
+        : String(filePath || '');
+    const stripped = normalizeFolderPath(sourcePath.replace(/\.md$/i, ''));
+    if (!stripped) return null;
+    const rewritten = applyDigitalGardenRewriteRules(stripped, pathRewriteRules);
+    const segments = rewritten
+      .split('/')
+      .filter(Boolean)
+      .map(seg => (slugifyEnabled !== false ? (slugifyGardenSegment(seg) || encodeURIComponent(seg)) : encodeURIComponent(seg)));
+    if (!segments.length) return null;
+    route = `/${segments.join('/')}/`;
+  }
+
+  return `${cleanBase}${route}#${cleanId}`;
+}
+
 module.exports = {
   parseAllowedTypes,
   normalizeFolderPath,
@@ -634,6 +757,10 @@ module.exports = {
   isPathInFolder,
   isPathAllowed,
   filterFolderSuggestions,
+  isDigitalGardenNotePublic,
+  normalizeDigitalGardenBaseUrl,
+  applyDigitalGardenRewriteRules,
+  resolveDigitalGardenCalloutUrl,
   TYPES,
   HEADER,
   parseCalloutHeader,
@@ -1290,6 +1417,8 @@ const DEFAULT_SETTINGS = {
   enableTitleLinks: true,
   showCalloutReferences: true,
   hideGeneratedBlockIds: true,
+  enableDigitalGardenPdfLinks: true,
+  digitalGardenBaseUrl: '',
 };
 
 const FolderSuggestBase = typeof AbstractInputSuggest === 'function' ? AbstractInputSuggest : class {};
@@ -1755,7 +1884,64 @@ class CalloutLinksSettingTab extends PluginSettingTab {
         })
       );
 
-    // 3. Feedback & Support footer (each button styled with a distinct swatch from the signature palette)
+    // 3. Digital Garden PDF Export (shown only when Digital Garden is detected or configured)
+    if (this.plugin.isDigitalGardenDetected()) {
+      new Setting(containerEl).setName('Digital Garden').setHeading();
+
+      const detectedUrl = this.plugin.getDigitalGardenPluginUrl();
+      let urlInputEl = null;
+      const syncUrlInputState = enabled => {
+        if (!urlInputEl) return;
+        urlInputEl.disabled = !enabled;
+      };
+
+      new Setting(containerEl)
+        .setName('Clickable Digital Garden links in exported PDFs')
+        .setDesc(
+          'During Obsidian PDF export, link callout references and embedded callout titles to your published Digital Garden pages. Only notes marked with dg-publish: true are linked.'
+        )
+        .addToggle(toggle =>
+          toggle.setValue(this.plugin.settings.enableDigitalGardenPdfLinks !== false).onChange(async value => {
+            this.plugin.settings.enableDigitalGardenPdfLinks = value;
+            syncUrlInputState(value);
+            await this.plugin.saveSettings();
+          })
+        );
+
+      new Setting(containerEl)
+        .setName('Digital Garden site URL')
+        .setDesc(
+          detectedUrl
+            ? `Optional override. Automatically using ${detectedUrl} from Digital Garden settings when left empty.`
+            : 'Base URL of your published Digital Garden site (for example https://notes.example.com).'
+        )
+        .addText(text => {
+          text
+            .setPlaceholder(detectedUrl || 'https://notes.example.com')
+            .setValue(this.plugin.settings.digitalGardenBaseUrl || '')
+            .onChange(value => {
+              this.plugin.settings.digitalGardenBaseUrl = value.trim();
+            });
+          urlInputEl = text.inputEl;
+          urlInputEl.type = 'url';
+          urlInputEl.setAttribute('inputmode', 'url');
+          urlInputEl.setAttribute('spellcheck', 'false');
+          urlInputEl.setAttribute('autocapitalize', 'off');
+          urlInputEl.setAttribute('autocorrect', 'off');
+          urlInputEl.setAttribute('autocomplete', 'off');
+          urlInputEl.addEventListener('blur', () => {
+            this.plugin.settings.digitalGardenBaseUrl = (urlInputEl.value || '').trim();
+            void this.plugin.saveSettings();
+          });
+          urlInputEl.addEventListener('change', () => {
+            this.plugin.settings.digitalGardenBaseUrl = (urlInputEl.value || '').trim();
+            void this.plugin.saveSettings();
+          });
+          syncUrlInputState(this.plugin.settings.enableDigitalGardenPdfLinks !== false);
+        });
+    }
+
+    // 4. Feedback & Support footer (each button styled with a distinct swatch from the signature palette)
     const footer = containerEl.createDiv({ cls: 'cl-settings-footer' });
     footer.createDiv({ cls: 'cl-settings-footer-title', text: 'Feedback & support' });
     footer.createDiv({
@@ -1836,6 +2022,147 @@ module.exports = class CalloutLinksPlugin extends Plugin {
 
   isPathIndexed(filePath) {
     return core.isPathAllowed(filePath, this.getFolderFilter());
+  }
+
+  getDigitalGardenPluginSettings() {
+    const plugins = this.app?.plugins;
+    const dgPlugin = plugins?.getPlugin?.('digitalgarden') || plugins?.plugins?.digitalgarden || null;
+    return dgPlugin?.settings || null;
+  }
+
+  isDigitalGardenDetected() {
+    const plugins = this.app?.plugins;
+    if (plugins?.enabledPlugins?.has?.('digitalgarden')) return true;
+    if (plugins?.getPlugin?.('digitalgarden') || plugins?.plugins?.digitalgarden) return true;
+    return Boolean(core.normalizeDigitalGardenBaseUrl(this.settings?.digitalGardenBaseUrl));
+  }
+
+  getDigitalGardenPluginUrl() {
+    const dgSettings = this.getDigitalGardenPluginSettings();
+    const candidates = [
+      dgSettings?.gardenBaseUrl,
+      dgSettings?.siteSettingsBaseline?.SITE_BASE_URL,
+    ];
+    for (const candidate of candidates) {
+      const clean = core.normalizeDigitalGardenBaseUrl(candidate);
+      if (clean) return clean;
+    }
+    return '';
+  }
+
+  getDigitalGardenBaseUrl() {
+    return (
+      core.normalizeDigitalGardenBaseUrl(this.settings?.digitalGardenBaseUrl) ||
+      this.getDigitalGardenPluginUrl()
+    );
+  }
+
+  async resolvePublishedPdfCalloutUrl(targetFile, blockId, calloutsByFile) {
+    if (!(targetFile instanceof TFile) || targetFile.extension !== 'md') return null;
+    const baseUrl = this.getDigitalGardenBaseUrl();
+    if (!baseUrl) return null;
+
+    const frontmatter = this.app.metadataCache?.getFileCache?.(targetFile)?.frontmatter;
+    if (!core.isDigitalGardenNotePublic(frontmatter)) return null;
+
+    if (!calloutsByFile.has(targetFile)) {
+      const allowed = this.getAllowedTypes();
+      calloutsByFile.set(
+        targetFile,
+        this.app.vault.cachedRead(targetFile).then(
+          text => new Set(core.scanEnvironments(text, targetFile.path, allowed).map(item => item.id).filter(Boolean)),
+          () => new Set()
+        )
+      );
+    }
+    const ids = await calloutsByFile.get(targetFile);
+    if (!ids.has(blockId)) return null;
+
+    const dgSettings = this.getDigitalGardenPluginSettings();
+    return core.resolveDigitalGardenCalloutUrl({
+      baseUrl,
+      filePath: targetFile.path,
+      frontmatter,
+      blockId,
+      slugifyEnabled: dgSettings?.slugifyEnabled !== false,
+      pathRewriteRules: typeof dgSettings?.pathRewriteRules === 'string' ? dgSettings.pathRewriteRules : '',
+    });
+  }
+
+  async processPrintPdfLinks(el, ctx) {
+    const sourcePath = ctx?.sourcePath || '';
+    const allowed = this.getAllowedTypes();
+    const canRewriteGarden =
+      this.settings?.enableDigitalGardenPdfLinks !== false && Boolean(this.getDigitalGardenBaseUrl());
+    const calloutsByFile = new Map();
+
+    // 1. Mark whole-callout embeds cleanly for unframed print styling and optionally link published titles
+    const embeds = [];
+    if (el.classList?.contains('internal-embed')) embeds.push(el);
+    if (el.querySelectorAll) embeds.push(...el.querySelectorAll('.internal-embed'));
+
+    await Promise.all(
+      embeds.map(async embedEl => {
+        const parsedSrc = embedNavigation.parseEmbedSrc(embedEl.getAttribute?.('src'));
+        if (!parsedSrc) return;
+        const callout = [...(embedEl.querySelectorAll?.('.callout') || [])].find(
+          node => node.closest?.('.internal-embed, .cl-recovered-embed') === embedEl
+        );
+        if (!callout) return;
+        const calloutType = (callout.getAttribute?.('data-callout') || '').toLowerCase();
+        if (!calloutType || (allowed && !allowed.has(calloutType))) return;
+
+        embedEl.classList?.add('cl-callout-embed');
+
+        if (!canRewriteGarden || !this.settings?.enableTitleLinks) return;
+        if (!parsedSrc.path) return;
+        const targetFile = this.app.metadataCache?.getFirstLinkpathDest?.(parsedSrc.path, sourcePath);
+        if (!(targetFile instanceof TFile) || targetFile.path === sourcePath) return;
+
+        const url = await this.resolvePublishedPdfCalloutUrl(targetFile, parsedSrc.id, calloutsByFile);
+        if (!url) return;
+
+        const titleInner =
+          callout.querySelector?.(':scope > .callout-title > .callout-title-inner') ||
+          callout.querySelector?.('.callout-title-inner');
+        if (!titleInner || titleInner.tagName === 'A' || titleInner.querySelector?.('a')) return;
+
+        const doc = titleInner.ownerDocument || document;
+        const anchor = doc.createElement('a');
+        anchor.className = `${titleInner.className || 'callout-title-inner'} cl-source-title-link`.trim();
+        anchor.setAttribute('href', url);
+        anchor.setAttribute('data-callout-source', url);
+        while (titleInner.firstChild) anchor.appendChild(titleInner.firstChild);
+        titleInner.replaceWith(anchor);
+      })
+    );
+
+    // 2. Rewrite inline callout links (a.internal-link with #^id) to published Digital Garden URLs
+    if (!canRewriteGarden || !el.querySelectorAll) return;
+    const links = [...el.querySelectorAll('a.internal-link')].filter(
+      link => link.closest?.('.internal-embed') === el.closest?.('.internal-embed')
+    );
+
+    await Promise.all(
+      links.map(async link => {
+        const rawHref = link.getAttribute?.('data-href') || link.getAttribute?.('href') || '';
+        const match = /^(.*?)#\^([a-zA-Z0-9-]+)$/.exec(rawHref);
+        if (!match) return;
+        const [, linkPath, id] = match;
+        const targetFile = linkPath
+          ? this.app.metadataCache?.getFirstLinkpathDest?.(linkPath, sourcePath)
+          : this.app.vault?.getAbstractFileByPath?.(sourcePath);
+        if (!(targetFile instanceof TFile)) return;
+
+        const url = await this.resolvePublishedPdfCalloutUrl(targetFile, id, calloutsByFile);
+        if (!url) return;
+
+        // Replace internal-link so Obsidian does not strip href after print post-processing
+        link.classList.remove('internal-link');
+        link.classList.add('cl-inline-pdf-link');
+        link.setAttribute('href', url);
+      })
+    );
   }
 
   invalidateIndex() {
@@ -2025,8 +2352,11 @@ module.exports = class CalloutLinksPlugin extends Plugin {
       true
     );
 
-    // MarkdownPostProcessor: synchronized embed controls and source-title navigation
+    // MarkdownPostProcessor: synchronized embed controls, source-title navigation, and PDF export links
     this.registerMarkdownPostProcessor((el, ctx) => {
+      if (el.closest && el.closest('.print')) {
+        return this.processPrintPdfLinks(el, ctx);
+      }
       this.attachEditButtonsToEmbeds(el, ctx);
     });
 

@@ -461,11 +461,21 @@ test('upgrading settings and saving the ID visibility preference preserves exist
   };
   const h = createHarness(sampleVault, oldSettings);
   await h.plugin.loadSettings();
-  assert.deepEqual(h.plugin.settings, { ...oldSettings, hideGeneratedBlockIds: true });
+  assert.deepEqual(h.plugin.settings, {
+    ...oldSettings,
+    hideGeneratedBlockIds: true,
+    enableDigitalGardenPdfLinks: true,
+    digitalGardenBaseUrl: '',
+  });
   h.plugin.settings.hideGeneratedBlockIds = false;
   await h.plugin.saveSettings();
   await h.plugin.loadSettings();
-  assert.deepEqual(h.plugin.settings, { ...oldSettings, hideGeneratedBlockIds: false });
+  assert.deepEqual(h.plugin.settings, {
+    ...oldSettings,
+    hideGeneratedBlockIds: false,
+    enableDigitalGardenPdfLinks: true,
+    digitalGardenBaseUrl: '',
+  });
   assert.deepEqual(Object.fromEntries(h.contents), sampleVault);
   assert.equal(h.getProcessCalls(), 0);
 });

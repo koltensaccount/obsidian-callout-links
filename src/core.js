@@ -622,6 +622,129 @@ function filterFolderSuggestions(allFolders, query = '', selectedFolders = [], l
   return scored.slice(0, limit).map(entry => entry.folder);
 }
 
+/**
+ * Returns true strictly when a note's frontmatter explicitly marks it published
+ * for Obsidian Digital Garden (`dg-publish: true`).
+ * @param {Record<string, unknown> | null | undefined} frontmatter
+ * @returns {boolean}
+ */
+function isDigitalGardenNotePublic(frontmatter) {
+  return Boolean(frontmatter && frontmatter['dg-publish'] === true);
+}
+
+/**
+ * Normalizes a Digital Garden site base URL (requires http:// or https://, strips trailing slashes).
+ * @param {unknown} raw
+ * @returns {string}
+ */
+function normalizeDigitalGardenBaseUrl(raw) {
+  if (typeof raw !== 'string') return '';
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return '';
+    return `${parsed.origin}${parsed.pathname}`.replace(/\/+$/, '');
+  } catch (_) {
+    return '';
+  }
+}
+
+function slugifyGardenSegment(segment) {
+  return String(segment || '')
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/&/g, ' and ')
+    .replace(/([a-z\d])([A-Z])/g, '$1-$2')
+    .replace(/([A-Z]+)([A-Z][a-z])/g, '$1-$2')
+    .replace(/([a-zA-Z])(\d)/g, '$1-$2')
+    .replace(/(\d)([a-zA-Z])/g, '$1-$2')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+}
+
+/**
+ * Applies Obsidian Digital Garden `from:to` path rewrite rules to a vault note path (without `.md`).
+ * @param {string} notePath
+ * @param {string} [rulesRaw]
+ * @returns {string}
+ */
+function applyDigitalGardenRewriteRules(notePath, rulesRaw = '') {
+  let current = normalizeFolderPath(notePath);
+  if (!current || typeof rulesRaw !== 'string' || !rulesRaw.trim()) return current;
+  for (const line of rulesRaw.split(/[\r\n]+/)) {
+    const colon = line.indexOf(':');
+    if (colon <= 0) continue;
+    const from = normalizeFolderPath(line.slice(0, colon));
+    const to = normalizeFolderPath(line.slice(colon + 1));
+    if (!from) continue;
+    if (current === from) {
+      current = to;
+    } else if (current.startsWith(`${from}/`)) {
+      const rest = current.slice(from.length + 1);
+      current = to ? `${to}/${rest}` : rest;
+    }
+  }
+  return current;
+}
+
+/**
+ * Resolves the public Digital Garden URL for a callout block ID in a published note.
+ * Strictly returns null unless `frontmatter['dg-publish'] === true` and `baseUrl` is valid.
+ * @param {{ baseUrl?: string, filePath?: string, frontmatter?: Record<string, unknown>, blockId?: string, slugifyEnabled?: boolean, pathRewriteRules?: string }} options
+ * @returns {string | null}
+ */
+function resolveDigitalGardenCalloutUrl(options = {}) {
+  const {
+    baseUrl = '',
+    filePath = '',
+    frontmatter = null,
+    blockId = '',
+    slugifyEnabled = true,
+    pathRewriteRules = '',
+  } = options;
+
+  const cleanBase = normalizeDigitalGardenBaseUrl(baseUrl);
+  const cleanId = typeof blockId === 'string' ? blockId.replace(/^\^/, '').trim() : '';
+  if (!cleanBase || !cleanId || !isDigitalGardenNotePublic(frontmatter)) return null;
+
+  const tags = Array.isArray(frontmatter.tags)
+    ? frontmatter.tags.map(t => String(t).replace(/^#/, '').trim())
+    : typeof frontmatter.tags === 'string'
+      ? frontmatter.tags.split(/[,\s]+/).map(t => t.replace(/^#/, '').trim()).filter(Boolean)
+      : [];
+
+  let route = '';
+  const explicitPermalink =
+    (typeof frontmatter['dg-permalink'] === 'string' && frontmatter['dg-permalink'].trim()) ||
+    (typeof frontmatter.permalink === 'string' && frontmatter.permalink.trim()) ||
+    '';
+
+  if (frontmatter['dg-home'] === true || tags.includes('gardenEntry')) {
+    route = '/';
+  } else if (explicitPermalink) {
+    const p = explicitPermalink.replace(/^\/+|\/+$/g, '');
+    route = p ? `/${p}/` : '/';
+  } else {
+    const sourcePath =
+      typeof frontmatter['dg-path'] === 'string' && frontmatter['dg-path'].trim()
+        ? frontmatter['dg-path'].trim()
+        : String(filePath || '');
+    const stripped = normalizeFolderPath(sourcePath.replace(/\.md$/i, ''));
+    if (!stripped) return null;
+    const rewritten = applyDigitalGardenRewriteRules(stripped, pathRewriteRules);
+    const segments = rewritten
+      .split('/')
+      .filter(Boolean)
+      .map(seg => (slugifyEnabled !== false ? (slugifyGardenSegment(seg) || encodeURIComponent(seg)) : encodeURIComponent(seg)));
+    if (!segments.length) return null;
+    route = `/${segments.join('/')}/`;
+  }
+
+  return `${cleanBase}${route}#${cleanId}`;
+}
+
 module.exports = {
   parseAllowedTypes,
   normalizeFolderPath,
@@ -630,6 +753,10 @@ module.exports = {
   isPathInFolder,
   isPathAllowed,
   filterFolderSuggestions,
+  isDigitalGardenNotePublic,
+  normalizeDigitalGardenBaseUrl,
+  applyDigitalGardenRewriteRules,
+  resolveDigitalGardenCalloutUrl,
   TYPES,
   HEADER,
   parseCalloutHeader,
