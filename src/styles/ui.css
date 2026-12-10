@@ -351,15 +351,21 @@
   margin-left: auto;
 }
 
-/* Seamless Synchronized Callout Embeds (strictly scoped to .cl-callout-embed) */
-.internal-embed.cl-callout-embed {
+/* Seamless Synchronized Callout Embeds (strictly scoped to .cl-callout-embed / .cl-replaced-embed) */
+.internal-embed.cl-callout-embed,
+.internal-embed.cl-replaced-embed {
   position: relative;
   border: none;
   border-left: none;
+  border-inline-start: none;
   padding: 0;
   margin: 0;
   background: transparent;
   box-shadow: none;
+}
+
+.internal-embed.cl-replaced-embed > :not(.cl-recovered-embed) {
+  display: none;
 }
 
 .internal-embed.cl-callout-embed > .markdown-embed-title,

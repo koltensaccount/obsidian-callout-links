@@ -1789,10 +1789,22 @@ module.exports = class CalloutLinksPlugin extends Plugin {
     while (await this.ensureIndexReady()) {
       if (!this.indexReady) continue;
       const generation = this._indexGen;
-      // The active editor can have unsaved callout changes.
+      // Open Markdown editors (active tab or split panes/background tabs) can have unsaved callout changes.
+      const openFiles = new Map();
+      const leaves = this.app.workspace.getLeavesOfType?.('markdown') || [];
+      for (const leaf of leaves) {
+        const view = leaf?.view;
+        const leafFile = view instanceof MarkdownView ? view.file : null;
+        if (leafFile?.extension === 'md' && this.isPathIndexed(leafFile.path)) {
+          openFiles.set(leafFile.path, leafFile);
+        }
+      }
       const activeView = this.app.workspace.getActiveViewOfType(MarkdownView);
-      const file = activeView?.file;
-      if (file?.extension === 'md' && this.isPathIndexed(file.path)) {
+      const activeFile = activeView?.file;
+      if (activeFile?.extension === 'md' && this.isPathIndexed(activeFile.path)) {
+        openFiles.set(activeFile.path, activeFile);
+      }
+      for (const file of openFiles.values()) {
         await this.updateFileIndex(file);
       }
       if (this.indexReady && generation === this._indexGen) {
@@ -1957,22 +1969,31 @@ module.exports = class CalloutLinksPlugin extends Plugin {
   async ensureIdFor(target, editor) {
     const reservedIds = [...this.environments.values()].flatMap(items => items.map(item => item.id));
 
-    if (editor) {
-      const result = core.ensureBlockId(editor.getValue(), target, reservedIds);
-      if (result.insertionOffset !== null) {
-        editor.replaceRange(result.insertion, editor.offsetToPos(result.insertionOffset));
+    try {
+      if (editor) {
+        const result = core.ensureBlockId(editor.getValue(), target, reservedIds);
+        if (result.insertionOffset !== null) {
+          editor.replaceRange(result.insertion, editor.offsetToPos(result.insertionOffset));
+          if (target.file) await this.updateFileIndex(target.file);
+        }
+        return result;
+      }
+      const open = this.activeEditorFor(target.file);
+      if (open) return await this.ensureIdFor(target, open);
+
+      let result;
+      await this.app.vault.process(target.file, text => {
+        result = core.ensureBlockId(text, target, reservedIds);
+        return result.text;
+      });
+      if (result?.insertionOffset !== null && target.file) {
+        await this.updateFileIndex(target.file);
       }
       return result;
+    } catch (err) {
+      if (target?.file) void this.updateFileIndex(target.file);
+      throw err;
     }
-    const open = this.activeEditorFor(target.file);
-    if (open) return this.ensureIdFor(target, open);
-
-    let result;
-    await this.app.vault.process(target.file, text => {
-      result = core.ensureBlockId(text, target, reservedIds);
-      return result.text;
-    });
-    return result;
   }
 
   async editAtCursor(editor, view) {
@@ -2873,8 +2894,19 @@ module.exports = class CalloutLinksPlugin extends Plugin {
         isClosed = true;
         callout.removeClass('cl-in-place-editing');
         contentEl.empty();
+        if (embedEl._clInlineRenderComp) {
+          this.removeChild(embedEl._clInlineRenderComp);
+          embedEl._clInlineRenderComp = null;
+        }
         const renderComp = new Component();
+        embedEl._clInlineRenderComp = renderComp;
         this.addChild(renderComp);
+        this.addEmbedCleanup(embedEl, () => {
+          if (embedEl._clInlineRenderComp === renderComp) {
+            embedEl._clInlineRenderComp = null;
+          }
+          this.removeChild(renderComp);
+        });
         await MarkdownRenderer.render(
           this.app,
           newBody,

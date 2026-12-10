@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.3.1
+
+- Fixed `"The original callout changed or became ambiguous"` errors on Windows CRLF notes and multi-tab / split-pane edits by normalizing line endings during callout matching and refreshing all open Markdown tabs when opening the picker.
+- Fixed fenced code blocks on CRLF files and line-leading inline triple-backtick code spans so they never hide subsequent callouts.
+- Fixed same-note callout embeds (`![[#^id]]`) detection for cursor editing and added missing CSS for recovered embeds so Obsidian's fallback `"Unable to find..."` frame stays hidden.
+- Refreshed file index after inserting a block ID or recovering from a stale cache entry, and cleaned up in-place edit render components when embeds detach.
+
 ## 1.3.0
 
 - Added optional Digital Garden PDF export support: when the Digital Garden plugin is detected in your vault, Callout Links can rewrite callout links and embedded callout titles to your published Digital Garden URLs during Obsidian PDF export. Only notes explicitly marked with `dg-publish: true` are linked; the section stays hidden for vaults without Digital Garden.

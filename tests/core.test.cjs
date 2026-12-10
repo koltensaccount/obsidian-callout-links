@@ -424,3 +424,56 @@ test('filterFolderSuggestions searches, ranks, deduplicates, and excludes alread
     []
   );
 });
+
+test('CRLF code fences close properly and inline triple-backticks do not swallow later callouts', () => {
+  const crlfWithFence = [
+    '```python',
+    'x = 1',
+    '```',
+    '',
+    '> [!equation] Force',
+    '> $F = ma$',
+    '',
+    '```inline code``` on a line',
+    '',
+    '> [!equation] Energy',
+    '> $E = mc^2$',
+  ].join('\r\n');
+
+  const items = core.scanEnvironments(crlfWithFence, 'Equations.md');
+  assert.deepEqual(
+    items.map(item => item.title),
+    ['Force', 'Energy']
+  );
+});
+
+test('findSameEnvironment, ensureBlockId, and planEnvironmentEdit tolerate LF/CRLF and EOF newline differences', () => {
+  const lfDoc = '> [!equation] Force\n> $F = ma$\n\n> [!equation] Energy\n> $E = mc^2$';
+  const crlfDoc = lfDoc.replace(/\n/g, '\r\n') + '\r\n';
+
+  // Indexed from CM6 (LF), ensured/edited against disk (CRLF + trailing newline)
+  const [forceLf, energyLf] = core.scanEnvironments(lfDoc, 'Equations.md');
+  const ensured = core.ensureBlockId(crlfDoc, energyLf, []);
+  assert.equal(ensured.id, 'equation-energy');
+  assert.ok(ensured.text.includes('\r\n\r\n^equation-energy\r\n'));
+
+  const planned = core.planEnvironmentEdit(crlfDoc, forceLf, '> [!equation] Force\n> $F = m a$');
+  assert.ok(planned.replacement.includes('\r\n'));
+  assert.ok(planned.replacement.includes('$F = m a$'));
+});
+
+test('findEmbedAtLine and findEmbedsInText detect same-note embeds ![[#^id]]', () => {
+  const line = 'See ![[#^def-group]] and ![[Other#^thm-1|alias]].';
+  const sameNote = core.findEmbedAtLine(line, 10);
+  assert.equal(sameNote?.path, '');
+  assert.equal(sameNote?.id, 'def-group');
+
+  const all = core.findEmbedsInText(line);
+  assert.deepEqual(
+    all.map(e => ({ path: e.path, id: e.id })),
+    [
+      { path: '', id: 'def-group' },
+      { path: 'Other', id: 'thm-1' },
+    ]
+  );
+});

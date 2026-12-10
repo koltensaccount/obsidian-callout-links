@@ -115,15 +115,19 @@ function scanEnvironments(text, filePath = '', allowedTypes = null) {
   let fence = null;
 
   for (let i = 0; i < lines.length; i++) {
-    const codeFence = /^[ \t]{0,3}(`{3,}|~{3,})(?:.*)$/.exec(lines[i].raw);
+    const codeFence = /^[ \t]{0,3}(`{3,}|~{3,})([^\r]*)\r?$/.exec(lines[i].raw);
     if (fence) {
-      if (codeFence && codeFence[1][0] === fence[0] && codeFence[1].length >= fence.length &&
-          /^[ \t]*$/.test(lines[i].raw.slice(lines[i].raw.indexOf(codeFence[1]) + codeFence[1].length))) {
+      if (
+        codeFence &&
+        codeFence[1][0] === fence[0] &&
+        codeFence[1].length >= fence.length &&
+        /^[ \t]*\r?$/.test(codeFence[2] || '')
+      ) {
         fence = null;
       }
       continue;
     }
-    if (codeFence) {
+    if (codeFence && !(codeFence[1][0] === '`' && (codeFence[2] || '').includes('`'))) {
       fence = codeFence[1];
       continue;
     }
@@ -182,6 +186,7 @@ function scanEnvironments(text, filePath = '', allowedTypes = null) {
       fold: header.fold,
       title: header.title,
       rawTitle: header.rawTitle,
+      line: startLine,
       start,
       end,
       snippet,
@@ -224,6 +229,10 @@ function uniqueId(env, text, reservedIds = []) {
   return id;
 }
 
+function normalizeSnippetForComparison(text) {
+  return String(text || '').replace(/\r\n/g, '\n').replace(/\n$/, '');
+}
+
 function findSameEnvironment(text, original) {
   const matches = scanEnvironments(text, original.filePath);
   if (original.id) {
@@ -231,11 +240,16 @@ function findSameEnvironment(text, original) {
     if (ids.length === 1) return ids[0];
     throw new Error(`Reference ^${original.id} is missing or duplicated in its source note.`);
   }
-  const exact = matches.filter(item => item.snippet === original.snippet);
+  const targetSnippet = normalizeSnippetForComparison(original.snippet);
+  const exact = matches.filter(item => normalizeSnippetForComparison(item.snippet) === targetSnippet);
   if (exact.length === 1) return exact[0];
   if (exact.length > 1) {
     const samePosition = exact.filter(item => item.start === original.start);
     if (samePosition.length === 1) return samePosition[0];
+    if (typeof original.line === 'number') {
+      const sameLine = exact.filter(item => item.line === original.line);
+      if (sameLine.length === 1) return sameLine[0];
+    }
   }
   throw new Error('The original callout changed or became ambiguous. Reopen the picker and try again.');
 }
@@ -302,7 +316,7 @@ function buildEmbed(path, id, sameNote = false) {
 }
 
 function findEmbedAtLine(line, cursorCh) {
-  const matches = [...line.matchAll(/!\[\[([^\]\r\n]+?#\^[a-zA-Z0-9-]+)(?:\|[^\]]*)?\]\]/g)];
+  const matches = [...line.matchAll(/!\[\[([^\]\r\n]*?#\^[a-zA-Z0-9-]+)(?:\|[^\]]*)?\]\]/g)];
   if (!matches.length) return null;
   const match = matches.find(m => cursorCh >= m.index && cursorCh <= m.index + m[0].length) ||
     (matches.length === 1 ? matches[0] : null);
@@ -322,7 +336,7 @@ function findEmbedsInText(text) {
   const results = [];
   for (let lineIndex = 0; lineIndex < lines.length; lineIndex++) {
     const line = lines[lineIndex];
-    const matches = [...line.matchAll(/!\[\[([^\]\r\n]+?#\^[a-zA-Z0-9-]+)(?:\|[^\]]*)?\]\]/g)];
+    const matches = [...line.matchAll(/!\[\[([^\]\r\n]*?#\^[a-zA-Z0-9-]+)(?:\|[^\]]*)?\]\]/g)];
     for (const match of matches) {
       const hash = match[1].lastIndexOf('#^');
       results.push({
@@ -463,7 +477,7 @@ function detectSelfEmbed(targetEnv, sourcePath, currentFilePath, cursorOffset) {
 
 function planEnvironmentEdit(text, original, changed) {
   const current = findSameEnvironment(text, original);
-  if (current.snippet !== original.snippet) {
+  if (normalizeSnippetForComparison(current.snippet) !== normalizeSnippetForComparison(original.snippet)) {
     throw new Error('The source callout changed while you were editing it. Your edit was not saved.');
   }
   let lines = changed.replace(/\r\n/g, '\n').trimEnd().split('\n');
@@ -2790,10 +2804,22 @@ module.exports = class CalloutLinksPlugin extends Plugin {
     while (await this.ensureIndexReady()) {
       if (!this.indexReady) continue;
       const generation = this._indexGen;
-      // The active editor can have unsaved callout changes.
+      // Open Markdown editors (active tab or split panes/background tabs) can have unsaved callout changes.
+      const openFiles = new Map();
+      const leaves = this.app.workspace.getLeavesOfType?.('markdown') || [];
+      for (const leaf of leaves) {
+        const view = leaf?.view;
+        const leafFile = view instanceof MarkdownView ? view.file : null;
+        if (leafFile?.extension === 'md' && this.isPathIndexed(leafFile.path)) {
+          openFiles.set(leafFile.path, leafFile);
+        }
+      }
       const activeView = this.app.workspace.getActiveViewOfType(MarkdownView);
-      const file = activeView?.file;
-      if (file?.extension === 'md' && this.isPathIndexed(file.path)) {
+      const activeFile = activeView?.file;
+      if (activeFile?.extension === 'md' && this.isPathIndexed(activeFile.path)) {
+        openFiles.set(activeFile.path, activeFile);
+      }
+      for (const file of openFiles.values()) {
         await this.updateFileIndex(file);
       }
       if (this.indexReady && generation === this._indexGen) {
@@ -2958,22 +2984,31 @@ module.exports = class CalloutLinksPlugin extends Plugin {
   async ensureIdFor(target, editor) {
     const reservedIds = [...this.environments.values()].flatMap(items => items.map(item => item.id));
 
-    if (editor) {
-      const result = core.ensureBlockId(editor.getValue(), target, reservedIds);
-      if (result.insertionOffset !== null) {
-        editor.replaceRange(result.insertion, editor.offsetToPos(result.insertionOffset));
+    try {
+      if (editor) {
+        const result = core.ensureBlockId(editor.getValue(), target, reservedIds);
+        if (result.insertionOffset !== null) {
+          editor.replaceRange(result.insertion, editor.offsetToPos(result.insertionOffset));
+          if (target.file) await this.updateFileIndex(target.file);
+        }
+        return result;
+      }
+      const open = this.activeEditorFor(target.file);
+      if (open) return await this.ensureIdFor(target, open);
+
+      let result;
+      await this.app.vault.process(target.file, text => {
+        result = core.ensureBlockId(text, target, reservedIds);
+        return result.text;
+      });
+      if (result?.insertionOffset !== null && target.file) {
+        await this.updateFileIndex(target.file);
       }
       return result;
+    } catch (err) {
+      if (target?.file) void this.updateFileIndex(target.file);
+      throw err;
     }
-    const open = this.activeEditorFor(target.file);
-    if (open) return this.ensureIdFor(target, open);
-
-    let result;
-    await this.app.vault.process(target.file, text => {
-      result = core.ensureBlockId(text, target, reservedIds);
-      return result.text;
-    });
-    return result;
   }
 
   async editAtCursor(editor, view) {
@@ -3874,8 +3909,19 @@ module.exports = class CalloutLinksPlugin extends Plugin {
         isClosed = true;
         callout.removeClass('cl-in-place-editing');
         contentEl.empty();
+        if (embedEl._clInlineRenderComp) {
+          this.removeChild(embedEl._clInlineRenderComp);
+          embedEl._clInlineRenderComp = null;
+        }
         const renderComp = new Component();
+        embedEl._clInlineRenderComp = renderComp;
         this.addChild(renderComp);
+        this.addEmbedCleanup(embedEl, () => {
+          if (embedEl._clInlineRenderComp === renderComp) {
+            embedEl._clInlineRenderComp = null;
+          }
+          this.removeChild(renderComp);
+        });
         await MarkdownRenderer.render(
           this.app,
           newBody,
