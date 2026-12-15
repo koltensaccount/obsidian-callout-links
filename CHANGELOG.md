@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.3.2
+
+- Hide any unique standalone `^block-id` attached to a callout in Live Preview, even after the callout title is renamed, shortened, or uses an older slug. Non-callout block IDs, duplicate IDs, indented/code-fenced blocks, and quoted `> ^id` lines remain visible.
+- Fixed PDF export styling for embedded callouts: `processPrintPdfLinks` now also detects `.internal-embed` ancestors when Obsidian renders embedded callouts asynchronously during print export, keeping callout embeds unframed in exported PDFs and preserving Digital Garden title links.
+
 ## 1.3.1
 
 - Fixed `"The original callout changed or became ambiguous"` errors on Windows CRLF notes and multi-tab / split-pane edits by normalizing line endings during callout matching and refreshing all open Markdown tabs when opening the picker.

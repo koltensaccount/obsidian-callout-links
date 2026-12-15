@@ -316,3 +316,56 @@ test('processPrintPdfLinks rewrites only dg-publish: true callout links and embe
   // Nested <a> title is NOT wrapped in an outer <a>
   assert.equal(nestedTitle.children[0].tagName, 'DIV');
 });
+
+test('processPrintPdfLinks marks .cl-callout-embed and links title when post-processor runs inside an async embed', async () => {
+  const sourceFile = new FakeTFile('Notes/Algebra.md');
+  const files = new Map([[sourceFile.path, sourceFile]]);
+  const contents = new Map([
+    [sourceFile.path, '> [!definition] Variety\n> Zero locus of an ideal.\n\n^def-variety\n'],
+  ]);
+  const frontmatters = new Map([[sourceFile.path, { 'dg-publish': true }]]);
+
+  const app = {
+    plugins: {
+      enabledPlugins: new Set(['digitalgarden']),
+      getPlugin: () => ({ settings: { gardenBaseUrl: 'https://garden.example.com', slugifyEnabled: true } }),
+    },
+    vault: {
+      cachedRead: async f => contents.get(f.path) || '',
+      getAbstractFileByPath: p => files.get(p) || null,
+    },
+    metadataCache: {
+      getFirstLinkpathDest: linkpath => files.get(`${linkpath}.md`) || files.get(linkpath) || null,
+      getFileCache: f => ({ frontmatter: frontmatters.get(f.path) }),
+    },
+  };
+
+  const plugin = new CalloutLinksPlugin(app, { id: 'callout-links' });
+  plugin.loadData = async () => ({});
+  await plugin.loadSettings();
+
+  const printRoot = createDomNode('div', { cls: 'print' });
+  printRoot.ownerDocument = fakeDocument;
+
+  // Pass 1: outer note renders an empty .internal-embed placeholder before the target note loads
+  const embedEl = printRoot.createDiv({ cls: 'internal-embed markdown-embed', attr: { src: 'Notes/Algebra#^def-variety' } });
+  await plugin.processPrintPdfLinks(printRoot, { sourcePath: 'Notes/Cheat Sheet.md' });
+  assert.equal(embedEl.classList.contains('cl-callout-embed'), false);
+
+  // Pass 2: Obsidian renders the embedded callout inside .internal-embed and invokes the post-processor on the inner container
+  const contentEl = embedEl.createDiv({ cls: 'markdown-embed-content' });
+  const renderedEl = contentEl.createDiv({ cls: 'markdown-rendered' });
+  const sectionEl = renderedEl.createDiv();
+  const callout = sectionEl.createDiv({ cls: 'callout', attr: { 'data-callout': 'definition' } });
+  const titleEl = callout.createDiv({ cls: 'callout-title' });
+  titleEl.createDiv({ cls: 'callout-title-inner', text: 'Variety' });
+
+  await plugin.processPrintPdfLinks(sectionEl, { sourcePath: 'Notes/Algebra.md' });
+
+  // Outer .internal-embed must receive .cl-callout-embed so print CSS strips the embed border/frame
+  assert.equal(embedEl.classList.contains('cl-callout-embed'), true);
+  // Title link must still be rewritten even though Pass 2 ctx.sourcePath is the embedded file itself
+  const titleAnchor = titleEl.children[0];
+  assert.equal(titleAnchor.tagName, 'A');
+  assert.equal(titleAnchor.getAttribute('href'), 'https://garden.example.com/notes/algebra/#def-variety');
+});

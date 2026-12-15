@@ -271,12 +271,8 @@ function generatedBlockIdRanges(text) {
   const matchingIds = new Set();
   for (const callout of scanEnvironments(text)) {
     // Leave ambiguous indentation alone. It can be a Markdown code block.
-    if (!callout.externalId || /^(?: {4}| {0,3}\t)/.test(callout.snippet)) continue;
-    const base = blockIdBase(callout);
-    const { id } = callout;
-    if (id === base || (id.startsWith(`${base}-`) && /^(?:[2-9]|[1-9]\d+)$/.test(id.slice(base.length + 1)))) {
-      matchingIds.add(id);
-    }
+    if (!callout.externalId || !callout.id || /^(?: {4}| {0,3}\t)/.test(callout.snippet)) continue;
+    matchingIds.add(callout.id);
   }
   if (!matchingIds.size) return [];
 

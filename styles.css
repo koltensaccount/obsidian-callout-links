@@ -953,11 +953,52 @@
 }
 
 /* Print & PDF Export Hygiene */
+.print .internal-embed.cl-callout-embed,
+.print .internal-embed.cl-replaced-embed {
+  border: none;
+  border-left: none;
+  border-inline-start: none;
+  border-inline-end: none;
+  padding: 0;
+  padding-inline-start: 0;
+  margin: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.print .internal-embed.cl-callout-embed > .markdown-embed-title,
+.print .internal-embed.cl-callout-embed > .markdown-embed-link,
+.print .internal-embed.cl-callout-embed .markdown-embed-link {
+  display: none;
+}
+
+.print .internal-embed.cl-callout-embed > .markdown-embed-content,
+.print .internal-embed.cl-callout-embed > .markdown-embed-content > .markdown-rendered,
+.print .internal-embed.cl-callout-embed .markdown-preview-view,
+.print .internal-embed.cl-callout-embed .markdown-preview-sizer {
+  padding: 0;
+  margin: 0;
+  border: none;
+}
+
 @media print {
   .cl-embed-edit-btn,
   .cl-ref-popover,
   .internal-embed.cl-callout-embed .callout-fold {
     display: none;
+  }
+
+  .internal-embed.cl-callout-embed,
+  .internal-embed.cl-replaced-embed {
+    border: none;
+    border-left: none;
+    border-inline-start: none;
+    border-inline-end: none;
+    padding: 0;
+    padding-inline-start: 0;
+    margin: 0;
+    background: transparent;
+    box-shadow: none;
   }
 
   .callout-title-inner.cl-source-title-link {

@@ -849,8 +849,8 @@ class CalloutLinksSettingTab extends PluginSettingTab {
     new Setting(containerEl).setName('Behavior').setHeading();
 
     new Setting(containerEl)
-      .setName('Hide generated block IDs in Live Preview')
-      .setDesc('Hide callout IDs that match the Callout Links naming scheme. Move the cursor onto an ID line to reveal it.')
+      .setName('Hide callout block IDs in Live Preview')
+      .setDesc('Hide standalone block IDs attached to callouts. Move the cursor onto an ID line to reveal it.')
       .addToggle(toggle =>
         toggle.setValue(this.plugin.settings.hideGeneratedBlockIds).onChange(value => {
           this.plugin.settings.hideGeneratedBlockIds = value;
@@ -1096,12 +1096,16 @@ module.exports = class CalloutLinksPlugin extends Plugin {
     const calloutsByFile = new Map();
 
     // 1. Mark whole-callout embeds cleanly for unframed print styling and optionally link published titles
-    const embeds = [];
-    if (el.classList?.contains('internal-embed')) embeds.push(el);
-    if (el.querySelectorAll) embeds.push(...el.querySelectorAll('.internal-embed'));
+    const ancestorEmbed = el.closest?.('.internal-embed') || null;
+    const embeds = new Set();
+    if (ancestorEmbed) embeds.add(ancestorEmbed);
+    if (el.classList?.contains('internal-embed')) embeds.add(el);
+    if (el.querySelectorAll) {
+      for (const node of el.querySelectorAll('.internal-embed')) embeds.add(node);
+    }
 
     await Promise.all(
-      embeds.map(async embedEl => {
+      [...embeds].map(async embedEl => {
         const parsedSrc = embedNavigation.parseEmbedSrc(embedEl.getAttribute?.('src'));
         if (!parsedSrc) return;
         const callout = [...(embedEl.querySelectorAll?.('.callout') || [])].find(
@@ -1116,7 +1120,8 @@ module.exports = class CalloutLinksPlugin extends Plugin {
         if (!canRewriteGarden || !this.settings?.enableTitleLinks) return;
         if (!parsedSrc.path) return;
         const targetFile = this.app.metadataCache?.getFirstLinkpathDest?.(parsedSrc.path, sourcePath);
-        if (!(targetFile instanceof TFile) || targetFile.path === sourcePath) return;
+        const isAncestorEmbed = embedEl === ancestorEmbed && !el.classList?.contains('internal-embed');
+        if (!(targetFile instanceof TFile) || (!isAncestorEmbed && targetFile.path === sourcePath)) return;
 
         const url = await this.resolvePublishedPdfCalloutUrl(targetFile, parsedSrc.id, calloutsByFile);
         if (!url) return;
