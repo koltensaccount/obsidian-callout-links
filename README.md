@@ -2,77 +2,77 @@
 
 ![Highlighting a word in Obsidian, pressing Option+L to link it to a Group definition callout, hovering to preview, and clicking to jump to the source note](assets/demo-link-callout.gif)
 
-Stop agonizing over whether a definition, theorem, quote, or rule deserves its own separate note. Put it in a callout inside your normal lecture or reading notes, and **Callout Links** makes it linkable, searchable, and embeddable anywhere in your vault.
+Callout Links lets you link to, search, and embed Obsidian callouts across your vault without splitting every definition, theorem, quote, or rule into its own note.
 
-- **No more "should this be its own note?"** Keep writing natural topic, lecture, and textbook notes. Any callout you create immediately behaves like a reusable, linkable building block across your whole vault, and callouts can freely link to other callouts.
-- **Build master notes without retyping.** After taking notes across lectures, textbooks, and readings, assemble a single master guide or exam sheet by embedding your canonical callouts (`![[Note#^id]]`). Edit an embedded callout once and every note stays in sync.
-- **Choose which callouts count.** Restrict search and linking to specific callout types or folders. Exclude templates and archives to keep them out of the results.
-- **Plain Markdown, zero lock-in.** Every link (`[[Note#^id|word]]`) and embed (`![[Note#^id]]`) is standard Obsidian syntax stored offline in your vault. If you ever turn Callout Links off, everything keeps working.
+- **Keep callouts inside regular notes.** Write lecture, reading, and topic notes as usual. Every indexed callout becomes a linkable block across your vault, and callouts can link to other callouts.
+- **Assemble master notes without retyping.** Embed canonical callouts with `![[Note#^id]]` inside study guides or exam sheets. Edit the embedded callout once and every referencing note updates from the same source.
+- **Filter which callouts are indexed.** Limit search and linking to specific callout types or folders. Exclude template and archive folders so they stay out of search results.
+- **Store plain Markdown.** Every link uses `[[Note#^id|word]]` and every embed uses `![[Note#^id]]`. Both are standard offline Obsidian syntax, so all links and embeds keep working if you disable Callout Links.
 
 ---
 
-## Link any word to a callout (even inside another callout)
+## Link any word to a callout
 
-Highlight a word or phrase, trigger **Insert callout reference** (e.g. `⌥ L`), and pick a callout:
+Highlight a word or phrase, run the Insert callout reference command, such as `⌥ L`, and pick a callout:
 
-- Replaces your selection with `[[Source Note#^id|your text]]` and automatically adds a clean, readable block ID (like `^def-group` or `^thm-lagrange`) to the source callout if it doesn't have one yet.
-- Works inside regular paragraphs **and** inside other callouts, so definitions can link straight to earlier definitions.
-- Hover any callout link for a live preview, or click it to jump directly to the source note without unfolding the callout into raw `> [!callout]` Markdown.
+- Callout Links replaces your selection with `[[Source Note#^id|your text]]` and adds a readable block ID, such as `^def-group` or `^thm-lagrange`, to the source callout if it does not have one.
+- Linking works inside regular paragraphs and inside other callouts, so a definition can link directly to an earlier definition.
+- Hover a callout link to preview the target callout, or click the link to jump to the source note without expanding the callout into raw `> [!callout]` Markdown.
 
 ## Synchronized embeds you can edit from anywhere
 
 ![Hovering a synchronized Lagrange's Theorem callout embed, opening the source editor modal, editing with live preview, and saving](assets/demo-sync-embed.gif)
 
-Run **Insert callout reference** with nothing selected to insert a synchronized callout embed (`![[Source Note#^id]]`) — ideal for pulling definitions and theorems from lecture and textbook notes into one master sheet without duplicating text.
+Run Insert callout reference with nothing selected to insert a synchronized `![[Source Note#^id]]` callout embed. Use this to collect definitions and theorems from lecture and textbook notes into one master sheet without duplicating text.
 
-- **Seamless display:** Embedded callouts render cleanly without bulky transclusion boxes.
-- **Jump to source:** Click any embedded callout's title to open its original note (`Cmd/Ctrl+Click` opens in a new tab).
-- **Edit in place or in a structured modal:** Hover and click the edit pencil (or double-click the embed) to edit the canonical source right where you're reading. Switch to the full modal editor to change callout type, fold state, title, and body with a live preview.
-- **Safe against conflicts:** If the source note changed in another tab, Callout Links stops and warns you instead of overwriting newer edits.
+- **Render without transclusion frames.** Embedded callouts display as native callouts without outer transclusion boxes.
+- **Jump to the source note.** Click an embedded callout's title to open its original note, or hold Command or Control while clicking to open it in a new tab.
+- **Edit in place or in a modal.** Hover and click the edit pencil, or double-click the embed, to edit the source callout without leaving your current note. Switch to the modal editor to change the callout type, fold state, title, and body with a live preview.
+- **Prevent conflicting writes.** If the source note changed in another tab, Callout Links stops and warns you instead of overwriting newer edits.
 
 ## Search every callout in your vault
 
 ![Pressing Command+L to search callouts across the vault, filtering to Lagrange's Theorem, and jumping directly to the rendered callout](assets/demo-search-callouts.gif)
 
-Trigger **Search callouts** (e.g. `⌘ L`) from any note to find any indexed callout by title, callout type, folder path, or body text.
+Run Search callouts, such as `⌘ L`, from any note to find any indexed callout by title, callout type, folder path, or body text.
 
-- **Readable jumps in Live Preview:** Picking a result opens the note, centers the callout, and flashes a brief theme-matched highlight while keeping the callout rendered and readable instead of exploding it into raw Markdown.
-- **Clean previews:** Display math renders inline inside search results and embedded images show tidy text labels so the picker stays fast and scannable.
+- **Keep Live Preview readable on jump.** Picking a result opens the note, centers the callout, and flashes a brief theme-matched highlight while keeping the callout rendered instead of expanding it into raw Markdown.
+- **Scan search results quickly.** Display math renders inline inside search results, and embedded images appear as short text labels.
 
 ## Digital Garden compatibility
 
-If you publish your vault with [Obsidian Digital Garden](https://dg-docs.ole.dev/), install the companion site plugin **[garden-plugin-callout-links](https://github.com/koltensaccount/garden-plugin-callout-links)** to keep the same callout link and embed experience online:
+If you publish your vault with [Obsidian Digital Garden](https://dg-docs.ole.dev/), install the companion site plugin [garden-plugin-callout-links](https://github.com/koltensaccount/garden-plugin-callout-links) to keep the same callout link and embed behavior on your published site:
 
-- **Seamless whole-callout embeds:** Embedded callouts (`![[Note#^id]]`) keep their native callout styling without bulky transclusion frames or duplicate titles.
-- **Clickable source titles & private-note safety:** Embedded callout titles link back to their published source notes, while callouts embedded from unpublished notes stay visible without broken links.
-- **Callout hover previews & jump polish:** Hovering a callout link previews the target callout directly, and jumping to a callout adds sticky-header scroll clearance and a subtle target highlight.
+- **Keep native callout styling.** Embedded `![[Note#^id]]` callouts render with their standard callout styling and without outer transclusion frames or duplicate titles.
+- **Link published sources safely.** Embedded callout titles link back to their published source notes, while callouts embedded from unpublished notes remain visible without broken links.
+- **Preview and highlight targets.** Hovering a callout link previews the target callout, and jumping to a callout adds scroll clearance below sticky headers plus a brief target highlight.
 
-When Callout Links detects the Digital Garden plugin in your vault, a **Digital Garden** section also appears in **Settings -> Callout Links** so exported PDFs can link callout references and embedded titles directly to your published site (only for notes marked with `dg-publish: true`).
+When Callout Links detects the Digital Garden plugin in your vault, a Digital Garden section appears under Settings, then Callout Links. You can use that section so exported PDFs link callout references and embedded titles to your published site for notes marked with `dg-publish: true`.
 
 ---
 
 ## Settings
 
-Open **Settings -> Callout Links**:
+Open Settings, then Callout Links:
 
-- **Callout types to index:** Leave empty to index every type in the current folder scope, or select specific types. The suggested types update when the folder scope changes.
-- **Included folders:** Search for and select any number of vault folders. Each selection includes its subfolders. Leave empty to include the entire vault.
-- **Excluded folders:** Search for folders and subfolders to skip. Exclusions take precedence over inclusions.
-- **Hide callout block IDs in Live Preview:** Hide standalone block IDs attached to callouts. Place the cursor on that line to reveal the ID, or switch the toggle off to show every ID.
-- **Clickable titles on embedded callouts:** Turn source-note navigation on or off when clicking an embedded callout's title.
-- **Show where callouts are referenced:** When hovering a callout that is linked or embedded in other notes, show a subtle floating list of every note that references it so you can jump straight there.
+- **Callout types to index.** Leave this empty to index every callout type in the current folder scope, or pick specific types. The suggested types update when you change the folder scope.
+- **Included folders.** Search for and select vault folders to index. Each folder includes its subfolders. Leave this empty to include the entire vault.
+- **Excluded folders.** Search for folders and subfolders to skip. Exclusions take precedence over inclusions.
+- **Hide callout block IDs in Live Preview.** Hide standalone block IDs attached to callouts. Place the cursor on that line to show the ID, or switch the toggle off to show every ID.
+- **Clickable titles on embedded callouts.** Turn source-note navigation on or off when clicking an embedded callout's title.
+- **Show where callouts are referenced.** Hovering a callout that is linked or embedded in other notes displays a floating list of every note that references it so you can jump to those notes.
 
 ## Commands
 
-Assign shortcuts in **Settings -> Hotkeys** (for example `⌥ L` for insert, `⌘ L` for search, and `⌥ ⇧ E` for edit):
+Assign shortcuts under Settings, then Hotkeys, such as `⌥ L` for insert, `⌘ L` for search, and `⌥ ⇧ E` for edit:
 
 | Command | What it does |
 | :--- | :--- |
-| **Insert callout reference** | Links selected text to a callout, or inserts a synchronized embed when nothing is selected. |
-| **Search callouts** | Searches all indexed callouts across your vault and jumps to the one you pick. |
-| **Link selected text to a callout** | Link-only version of the insert command. |
-| **Insert a synchronized callout** | Embed-only version of the insert command. |
-| **Edit the source of a synchronized callout at cursor** | Opens the source editor for an embedded callout in the current note. |
+| Insert callout reference | Links selected text to a callout, or inserts a synchronized embed when nothing is selected. |
+| Search callouts | Searches all indexed callouts across your vault and jumps to the one you pick. |
+| Link selected text to a callout | Links selected text to a callout without inserting embeds. |
+| Insert a synchronized callout | Inserts a synchronized embed without linking selected text. |
+| Edit the source of a synchronized callout at cursor | Opens the source editor for an embedded callout in the current note. |
 
 ---
 
@@ -80,55 +80,62 @@ Assign shortcuts in **Settings -> Hotkeys** (for example `⌥ L` for insert, `�
 
 ### Install from Community plugins
 
-Open **Settings → Community plugins → Browse**, search for **Callout Links**, then select **Install** and **Enable**. You can also [open the Callout Links listing](https://obsidian.md/plugins?id=callout-links).
+Open Settings, go to Community plugins, select Browse, search for Callout Links, and select Install and Enable. You can also [open the Callout Links listing](https://obsidian.md/plugins?id=callout-links).
 
 If BRAT already tracks Callout Links, remove it from BRAT's beta plugin list to switch to stable updates through Community plugins. Your installed copy and settings stay in place.
 
 ### Beta testing with BRAT
 
-No beta is currently available. When a beta is published on [GitHub Releases](https://github.com/koltensaccount/obsidian-callout-links/releases), use [BRAT](https://obsidian.md/plugins?id=obsidian42-brat) 1.1.0 or later to add `https://github.com/koltensaccount/obsidian-callout-links` and select the beta version.
+No beta is available right now. When a beta is published on [GitHub Releases](https://github.com/koltensaccount/obsidian-callout-links/releases), use [BRAT](https://obsidian.md/plugins?id=obsidian42-brat) 1.1.0 or later to add `https://github.com/koltensaccount/obsidian-callout-links` and pick the beta version.
 
 ### Manual installation
+
 1. Download `main.js`, `manifest.json`, and `styles.css` from the [latest stable GitHub release](https://github.com/koltensaccount/obsidian-callout-links/releases/latest).
-2. Copy them into `<your-vault>/.obsidian/plugins/callout-links/`.
-3. Reload Obsidian and enable **Callout Links** in **Settings -> Community plugins**.
+2. Copy those files into `<your-vault>/.obsidian/plugins/callout-links/`.
+3. Reload Obsidian, open Settings, go to Community plugins, and enable Callout Links.
 
 ### Vault access
 
-Callout Links lists Markdown files to find the notes within your folder settings, then reads those notes to build its index within Obsidian. Opening or editing an existing embed can read its source note directly. Creating a reference may add a block ID, and editing a synchronized callout updates the original Markdown file. The plugin has no analytics or remote indexing service.
+Callout Links lists Markdown files to find the notes within your folder settings, then reads those notes to build its local index inside Obsidian. Opening or editing an existing embed reads its source note directly. Creating a reference may add a block ID, and editing a synchronized callout writes to the original Markdown file. The plugin sends no analytics and uses no remote indexing service.
 
 ---
 
 ## FAQ
 
-**What happens if I disable or uninstall Callout Links?**
-Nothing breaks. Every link (`[[Note#^id|word]]`) and embed (`![[Note#^id]]`) is plain Obsidian Markdown, so your notes stay intact and clickable.
+### What happens if I disable or uninstall Callout Links?
 
-**What happens if I rename or move a note that contains linked callouts?**
-Obsidian automatically updates standard wiki-links when you rename or move files. If you move a callout block to a different note while keeping its `^block-id`, Callout Links also locates and recovers the moved callout automatically.
+Nothing breaks. Every link uses `[[Note#^id|word]]` and every embed uses `![[Note#^id]]`. Both are standard Obsidian Markdown, so your notes stay intact and clickable.
 
-**Does it work with my theme or Callout Manager?**
-Yes. Callout Links ships no opinionated callout styling, so it works cleanly with default Obsidian, Callout Manager, and any community theme.
+### What happens if I rename or move a note that contains linked callouts?
 
-**Does it work on iPad, iPhone, and Android?**
-Yes. Callout Links uses no desktop-only APIs and adapts hover controls and touch targets for mobile devices.
+Obsidian updates standard wiki-links when you rename or move files. If you move a callout block to another note while keeping its `^block-id`, Callout Links locates and recovers the moved callout.
+
+### Does it work with my theme or Callout Manager?
+
+Yes. Callout Links ships no custom callout theme, so it works with default Obsidian, Callout Manager, and community themes.
+
+### Does it work on iPad, iPhone, and Android?
+
+Yes. Callout Links uses no desktop-only APIs and adjusts hover controls and touch targets for mobile devices.
 
 ## Feedback, ideas, and contributing
 
-Suggestions, workflow ideas, bug reports, and pull requests are very welcome:
-- **Ideas & questions:** [GitHub Discussions](https://github.com/koltensaccount/obsidian-callout-links/discussions)
-- **Bug reports & feature requests:** [GitHub Issues](https://github.com/koltensaccount/obsidian-callout-links/issues)
-- **Contributing:** See [CONTRIBUTING.md](CONTRIBUTING.md) for local setup and PR guidelines.
+You can report issues or send pull requests through the following links:
+
+- Share ideas and questions in [GitHub Discussions](https://github.com/koltensaccount/obsidian-callout-links/discussions).
+- File bug reports and feature requests in [GitHub Issues](https://github.com/koltensaccount/obsidian-callout-links/issues).
+- Read [CONTRIBUTING.md](CONTRIBUTING.md) for local setup and pull request guidelines.
 
 ## Themes shown in the demos
 
-Callout Links is theme-agnostic and works with any Obsidian theme. The demos above use:
-- [Mathematical Typesetting System](https://github.com/koltensaccount/obsidian-mathematical-typesetting-system) (Light)
-- [Treatise](https://github.com/koltensaccount/obsidian-treatise) (Light and Dark)
+Callout Links works with any Obsidian theme. The demos above show two themes:
+
+- [Mathematical Typesetting System](https://github.com/koltensaccount/obsidian-mathematical-typesetting-system) in Light mode.
+- [Treatise](https://github.com/koltensaccount/obsidian-treatise) in Light and Dark modes.
 
 ## Development
 
-Requires Node.js 22+ (zero external runtime dependencies):
+Building requires Node.js 22 or newer, with zero external runtime dependencies:
 
 ```bash
 npm run build        # Build main.js and styles.css from src/
